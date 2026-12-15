@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101114">
+<title>Bloxd Packs Port — CSS BETA (unofficial)</title>
+<link rel="stylesheet" href="style.css?v=cssbeta1">
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
+<script src="zl_part_0.js" defer></script>
+<script src="zl_part_1.js" defer></script>
+<script src="zl_part_2.js" defer></script>
+<script src="armor-combine.js?v=3" defer></script>
+<script src="model-scale.js?v=6" defer></script>
+<script src="texture-rules.js?v=2" defer></script>
+<script src="gauntlets.js?v=3" defer></script>
+<script src="css-beta.js?v=1" defer></script>
+<script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@d663962/app.js" defer></script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="./">
+    <span class="mark">BP</span>
+    <span>
+      <b>Bloxd Packs Port</b>
+      <small>CSS BETA · UNOFFICIAL</small>
+    </span>
+  </a>
+  <span class="pill" style="background:#5c1a1a;color:#ffb4b4">UNOFFICIAL CSS BETA</span>
+</header>
+<main>
+  <section class="hero">
+    <p class="eyebrow">CSS / GUI EXPERIMENT</p>
+    <h1>CSS Beta.<br><span>Unofficial tests only.</span></h1>
+    <p class="intro">This is a <b>separate unofficial beta</b> for testing GUI/CSS (hotbar, crosshair, etc.). Temporary image hosting is experimental. The stable converter is the main repo — do not use this for production packs.</p>
+  </section>
+  <section class="panel">
+    <form id="porter-form">
+      <label class="dropzone" id="dropzone" for="pack-file">
+        <span class="upload-icon">↑</span>
+        <strong>Drop your Minecraft Java ZIP here</strong>
+        <span>or click to choose a .zip file</span>
+        <input id="pack-file" type="file" accept=".zip,application/zip">
+        <small id="file-name">No Java pack selected</small>
+      </label>
+      <div class="options">
+        <label class="field">Pack name
+          <input id="pack-name" type="text" value="My Bloxd Pack" maxlength="60" required>
+        </label>
+        <label class="field">Model scale
+          <select id="model-scale">
+            <option value="1">1 — Large</option>
+            <option value="2" selected>2 — Medium</option>
+            <option value="3">3 — Small</option>
+            <option value="4">4 — Tiny</option>
+          </select>
+        </label>
+        <div class="field sky-field">
+          <span>Skybox source (from this pack)</span>
+          <small id="sky-hint" class="hint">Select a Java pack ZIP to detect skyboxes</small>
+          <input type="hidden" id="sky-source" value="">
+          <div id="sky-gallery" class="sky-gallery">
+            <button type="button" class="sky-card sky-card-none is-selected" data-sky="">
+              <div class="sky-thumb sky-thumb-none">None</div>
+              <span class="sky-card-label">No skybox</span>
+            </button>
+          </div>
+        </div>
+        <label class="field">Bloxd skybox slot
+          <select id="sky-target">
+            <option value="default" selected>default (used by most games)</option>
+            <option value="interstellar">interstellar</option>
+            <option value="space_blue">space_blue</option>
+            <option value="space_lightblue">space_lightblue</option>
+            <option value="space_red">space_red</option>
+          </select>
+        </label>
+      </div>
+      <input id="include-css" type="checkbox" style="display:none" tabindex="-1" aria-hidden="true">
+      <button class="primary" id="convert-btn" type="submit">Convert pack <span>↗</span></button>
+    </form>
+    <div class="panel" id="css-beta-panel" style="margin-top:1rem;border:1px solid #5c1a1a;padding:1rem;border-radius:8px;">
+      <p class="eyebrow" style="color:#ff8a8a">CSS / GUI EXPERIMENT</p>
+      <h2 style="font-size:1.1rem;margin:0.25rem 0 0.75rem">Temporary image links (beta)</h2>
+      <p class="note">GitHub Pages cannot host uploads. This beta tries a <b>temporary</b> third-party host (Litterbox, ~1h) to get a URL for CSS. Not a real own-server yet.</p>
+      <label class="field">GUI images from Java (widgets, icons, crosshair…)
+        <input id="css-images" type="file" accept="image/png,image/jpeg,.png,.jpg" multiple>
+      </label>
+      <button type="button" class="primary small" id="css-upload-btn">Upload &amp; get links</button>
+      <div id="css-upload-status" class="status" style="margin-top:0.5rem">No images uploaded.</div>
+      <details style="margin-top:0.75rem"><summary>Generated link list</summary>
+        <ul id="css-link-list"></ul>
+        <textarea id="css-link-dump" rows="6" style="width:100%;font-family:monospace;font-size:12px;background:#111;color:#ccc;border:1px solid #333;border-radius:6px;padding:8px;" placeholder="URLs appear here"></textarea>
+      </details>
+    </div>
+    <div id="status" class="status" role="status" aria-live="polite">Choose a ZIP to start.</div>
+    <div id="results" class="results" hidden>
+      <div class="result-top">
+        <div>
+          <p class="eyebrow">CONVERSION REPORT</p>
+          <h2 id="result-title">Ready to export</h2>
+        </div>
+        <button id="download-btn" class="primary small" type="button">Download Bloxd ZIP ↓</button>
+      </div>
+      <div class="metrics">
+        <div><b id="mapped-count">0</b><span>Mapped textures</span></div>
+        <div><b id="unmapped-count">0</b><span>Unmapped images</span></div>
+        <div><b id="other-count">0</b><span>Other files skipped</span></div>
+      </div>
+      <p id="report-note" class="note"></p>
+      <details><summary>View mapped textures</summary><ul id="mapped-list"></ul></details>
+      <details><summary>View unmapped images</summary><ul id="unmapped-list"></ul></details>
+    </div>
+  </section>
+  <footer>Unofficial CSS beta · Not affiliated with Minecraft or Bloxd.io · Stable tool is Bloxd-Packs-Port main.</footer>
+</main>
+</body>
+</html>
