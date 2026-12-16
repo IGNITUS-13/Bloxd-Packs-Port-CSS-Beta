@@ -14,7 +14,7 @@
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/model-scale.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/texture-rules.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/gauntlets.js" defer></script>
-<script src="css-beta.js?v=4" defer></script>
+<script src="css-beta.js?v=5" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@d663962/app.js" defer></script>
 </head>
 <body>
@@ -32,7 +32,7 @@
   <section class="hero">
     <p class="eyebrow">CSS / GUI EXPERIMENT</p>
     <h1>CSS Beta.<br><span>Unofficial tests only.</span></h1>
-    <p class="intro">This is a <b>separate unofficial beta</b> for testing GUI/CSS. Images upload to <b>OnlyFiles</b> with <b>Forever</b> retention. The stable converter is the main repo.</p>
+    <p class="intro">Bloxd CSS needs <b>direct image URLs</b> (like iili.io or files.catbox.moe). OnlyFiles page links are HTML and will not show in-game.</p>
   </section>
   <section class="panel">
     <form id="porter-form">
@@ -81,8 +81,8 @@
     </form>
     <div class="panel" id="css-beta-panel" style="margin-top:1rem;border:1px solid #5c1a1a;padding:1rem;border-radius:8px;">
       <p class="eyebrow" style="color:#ff8a8a">CSS / GUI EXPERIMENT</p>
-      <h2 style="font-size:1.1rem;margin:0.25rem 0 0.75rem">Image links (OnlyFiles · Forever)</h2>
-      <p class="note">Uploads go to <b>onlyfiles.com</b> with <code>expire=0</code> (Forever). Returns a direct <code>/dl/…</code> URL for CSS. Catbox is fallback if OnlyFiles fails.</p>
+      <h2 style="font-size:1.1rem;margin:0.25rem 0 0.75rem">Image links for Bloxd CSS</h2>
+      <p class="note">Uses <b>Catbox</b> → <code>https://files.catbox.moe/…</code> (permanent, direct PNG). OnlyFiles links like <code>onlyfiles.com/id/name.png</code> are web pages, not images — Bloxd cannot use them in CSS.</p>
       <label class="field">GUI images from Java (widgets, icons, crosshair…)
         <input id="css-images" type="file" accept="image/png,image/jpeg,.png,.jpg" multiple>
       </label>
