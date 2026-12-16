@@ -1,11 +1,26 @@
 (function () {
-  // UNOFFICIAL CSS BETA — temporary public hosts for test links only.
-  // Not an owned server. Links expire.
+  // UNOFFICIAL CSS BETA — Catbox first (permanent), then fallbacks.
 
   function $(id) { return document.getElementById(id); }
 
   function safeName(name) {
     return String(name || "image.png").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80) || "image.png";
+  }
+
+  /** Permanent host — preferred for Bloxd CSS */
+  async function tryCatbox(file) {
+    const fd = new FormData();
+    fd.append("reqtype", "fileupload");
+    fd.append("fileToUpload", file, safeName(file.name));
+    const res = await fetch("https://catbox.moe/user/api.php", { method: "POST", body: fd });
+    const text = (await res.text()).trim();
+    if (!res.ok || !/^https?:\/\/files\.catbox\.moe\//i.test(text) && !/^https?:\/\//i.test(text)) {
+      throw new Error("catbox: " + (text || ("HTTP " + res.status)));
+    }
+    if (!/^https?:\/\//i.test(text)) {
+      throw new Error("catbox: " + text);
+    }
+    return text;
   }
 
   async function tryTmpfiles(file) {
@@ -20,46 +35,17 @@
     if (!json || json.status !== "success" || !json.data || !json.data.url) {
       throw new Error("tmpfiles: " + (json && json.message ? json.message : text.slice(0, 120)));
     }
-    // Page URL → direct download URL
-    let url = String(json.data.url);
-    url = url.replace("http://", "https://");
+    let url = String(json.data.url).replace("http://", "https://");
     if (url.indexOf("tmpfiles.org/dl/") === -1) {
       url = url.replace("tmpfiles.org/", "tmpfiles.org/dl/");
     }
     return url;
   }
 
-  async function tryCatbox(file) {
-    const fd = new FormData();
-    fd.append("reqtype", "fileupload");
-    fd.append("fileToUpload", file, safeName(file.name));
-    const res = await fetch("https://catbox.moe/user/api.php", { method: "POST", body: fd });
-    const text = (await res.text()).trim();
-    if (!res.ok || !/^https?:\/\//i.test(text)) {
-      throw new Error("catbox: " + (text || ("HTTP " + res.status)));
-    }
-    return text;
-  }
-
-  async function tryLitterbox(file) {
-    const fd = new FormData();
-    fd.append("reqtype", "fileupload");
-    fd.append("time", "1h");
-    fd.append("fileToUpload", file, safeName(file.name));
-    const res = await fetch("https://litterbox.catbox.moe/resources/internals/api.php", {
-      method: "POST",
-      body: fd
-    });
-    const text = (await res.text()).trim();
-    if (!res.ok || !/^https?:\/\//i.test(text)) {
-      throw new Error("litterbox: " + (text || ("HTTP " + res.status)));
-    }
-    return text;
-  }
-
   async function uploadOne(file) {
     const errors = [];
-    for (const fn of [tryTmpfiles, tryCatbox, tryLitterbox]) {
+    // Catbox first (permanent), tmpfiles only as last resort
+    for (const fn of [tryCatbox, tryTmpfiles]) {
       try {
         return await fn(file);
       } catch (e) {
@@ -78,7 +64,7 @@
       status.textContent = "Choose one or more images first.";
       return;
     }
-    status.textContent = "Uploading " + input.files.length + " file(s)…";
+    status.textContent = "Uploading " + input.files.length + " file(s) to Catbox…";
     list.innerHTML = "";
     const lines = [];
     let ok = 0, fail = 0;
@@ -86,6 +72,7 @@
       try {
         const url = await uploadOne(file);
         ok++;
+        const host = /catbox\.moe/i.test(url) ? " (permanent)" : " (temporary fallback)";
         const li = document.createElement("li");
         li.innerHTML =
           "<code>" +
@@ -94,7 +81,8 @@
           url +
           "\" target=\"_blank\" rel=\"noopener\">" +
           url +
-          "</a>";
+          "</a>" +
+          host;
         list.appendChild(li);
         lines.push(file.name + " " + url);
       } catch (e) {
@@ -106,8 +94,8 @@
     }
     dump.value = lines.join("\n");
     status.textContent =
-      "Done: " + ok + " ok, " + fail + " failed. Temp links only (beta)." +
-      (fail ? " If all fail, the host blocked the browser (CORS). Upload manually on catbox.moe and paste the URL." : "");
+      "Done: " + ok + " ok, " + fail + " failed. Prefer files.catbox.moe (permanent)." +
+      (fail ? " If Catbox is blocked by the browser, open catbox.moe and upload manually." : "");
   }
 
   function init() {
