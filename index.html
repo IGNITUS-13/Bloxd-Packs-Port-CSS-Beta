@@ -14,7 +14,7 @@
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/model-scale.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/texture-rules.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/gauntlets.js" defer></script>
-<script src="css-beta.js?v=1" defer></script>
+<script src="css-beta.js?v=2" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@d663962/app.js" defer></script>
 </head>
 <body>
@@ -82,13 +82,13 @@
     <div class="panel" id="css-beta-panel" style="margin-top:1rem;border:1px solid #5c1a1a;padding:1rem;border-radius:8px;">
       <p class="eyebrow" style="color:#ff8a8a">CSS / GUI EXPERIMENT</p>
       <h2 style="font-size:1.1rem;margin:0.25rem 0 0.75rem">Temporary image links (beta)</h2>
-      <p class="note">GitHub Pages cannot host uploads. This beta tries a <b>temporary</b> third-party host (Litterbox, ~1h) to get a URL for CSS. Not a real own-server yet.</p>
+      <p class="note">GitHub Pages cannot host uploads. Tries <b>tmpfiles.org</b>, then Catbox/Litterbox. If the browser blocks them (CORS), upload manually on catbox.moe and paste the URL.</p>
       <label class="field">GUI images from Java (widgets, icons, crosshair…)
         <input id="css-images" type="file" accept="image/png,image/jpeg,.png,.jpg" multiple>
       </label>
       <button type="button" class="primary small" id="css-upload-btn">Upload & get links</button>
       <div id="css-upload-status" class="status" style="margin-top:0.5rem">No images uploaded.</div>
-      <details style="margin-top:0.75rem"><summary>Generated link list</summary>
+      <details style="margin-top:0.75rem" open><summary>Generated link list</summary>
         <ul id="css-link-list"></ul>
         <textarea id="css-link-dump" rows="6" style="width:100%;font-family:monospace;font-size:12px;background:#111;color:#ccc;border:1px solid #333;border-radius:6px;padding:8px;" placeholder="URLs appear here"></textarea>
       </details>
