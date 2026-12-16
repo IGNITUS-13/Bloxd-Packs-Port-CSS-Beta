@@ -1,5 +1,5 @@
 (function () {
-  // UNOFFICIAL CSS BETA — Catbox first (permanent), then fallbacks.
+  // UNOFFICIAL CSS BETA — OnlyFiles first (expire=0 forever), then Catbox.
 
   function $(id) { return document.getElementById(id); }
 
@@ -7,45 +7,54 @@
     return String(name || "image.png").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80) || "image.png";
   }
 
-  /** Permanent host — preferred for Bloxd CSS */
+  /** OnlyFiles — expire=0 means Forever (best-effort permanent) */
+  async function tryOnlyFiles(file) {
+    const fd = new FormData();
+    fd.append("file", file, safeName(file.name));
+    fd.append("expire", "0");
+    const res = await fetch("https://api.onlyfiles.com/v1/upload", { method: "POST", body: fd });
+    const text = await res.text();
+    let json;
+    try { json = JSON.parse(text); } catch (_) {
+      throw new Error("onlyfiles: bad JSON");
+    }
+    if (!json || json.status !== true || !json.data || !json.data.file) {
+      const msg = json && json.error && json.error.message ? json.error.message : text.slice(0, 120);
+      throw new Error("onlyfiles: " + msg);
+    }
+    const full = json.data.file.url && json.data.file.url.full;
+    const id = json.data.file.metadata && json.data.file.metadata.id;
+    const name = (json.data.file.metadata && json.data.file.metadata.name) || safeName(file.name);
+    if (!full) throw new Error("onlyfiles: no url in response");
+
+    // Page URL is HTML; pull direct /dl/ image URL for CSS
+    try {
+      const page = await fetch(full);
+      const html = await page.text();
+      const m = html.match(/https?:\/\/onlyfiles\.com\/dl\/[^"'\s]+/i);
+      if (m && m[0]) return m[0];
+    } catch (_) {}
+
+    // Fallback construct if page parse fails
+    if (id) return "https://onlyfiles.com/" + id + "/" + encodeURIComponent(name);
+    return full;
+  }
+
   async function tryCatbox(file) {
     const fd = new FormData();
     fd.append("reqtype", "fileupload");
     fd.append("fileToUpload", file, safeName(file.name));
     const res = await fetch("https://catbox.moe/user/api.php", { method: "POST", body: fd });
     const text = (await res.text()).trim();
-    if (!res.ok || !/^https?:\/\/files\.catbox\.moe\//i.test(text) && !/^https?:\/\//i.test(text)) {
+    if (!res.ok || !/^https?:\/\//i.test(text)) {
       throw new Error("catbox: " + (text || ("HTTP " + res.status)));
-    }
-    if (!/^https?:\/\//i.test(text)) {
-      throw new Error("catbox: " + text);
     }
     return text;
   }
 
-  async function tryTmpfiles(file) {
-    const fd = new FormData();
-    fd.append("file", file, safeName(file.name));
-    const res = await fetch("https://tmpfiles.org/api/v1/upload", { method: "POST", body: fd });
-    const text = await res.text();
-    let json;
-    try { json = JSON.parse(text); } catch (_) {
-      throw new Error("tmpfiles: bad response");
-    }
-    if (!json || json.status !== "success" || !json.data || !json.data.url) {
-      throw new Error("tmpfiles: " + (json && json.message ? json.message : text.slice(0, 120)));
-    }
-    let url = String(json.data.url).replace("http://", "https://");
-    if (url.indexOf("tmpfiles.org/dl/") === -1) {
-      url = url.replace("tmpfiles.org/", "tmpfiles.org/dl/");
-    }
-    return url;
-  }
-
   async function uploadOne(file) {
     const errors = [];
-    // Catbox first (permanent), tmpfiles only as last resort
-    for (const fn of [tryCatbox, tryTmpfiles]) {
+    for (const fn of [tryOnlyFiles, tryCatbox]) {
       try {
         return await fn(file);
       } catch (e) {
@@ -64,7 +73,7 @@
       status.textContent = "Choose one or more images first.";
       return;
     }
-    status.textContent = "Uploading " + input.files.length + " file(s) to Catbox…";
+    status.textContent = "Uploading " + input.files.length + " file(s) to OnlyFiles…";
     list.innerHTML = "";
     const lines = [];
     let ok = 0, fail = 0;
@@ -72,7 +81,11 @@
       try {
         const url = await uploadOne(file);
         ok++;
-        const host = /catbox\.moe/i.test(url) ? " (permanent)" : " (temporary fallback)";
+        const host = /onlyfiles\.com/i.test(url)
+          ? " (OnlyFiles · Forever)"
+          : /catbox\.moe/i.test(url)
+            ? " (Catbox fallback)"
+            : "";
         const li = document.createElement("li");
         li.innerHTML =
           "<code>" +
@@ -94,8 +107,8 @@
     }
     dump.value = lines.join("\n");
     status.textContent =
-      "Done: " + ok + " ok, " + fail + " failed. Prefer files.catbox.moe (permanent)." +
-      (fail ? " If Catbox is blocked by the browser, open catbox.moe and upload manually." : "");
+      "Done: " + ok + " ok, " + fail + " failed. OnlyFiles expire=0 (Forever)." +
+      (fail ? " If blocked, try again or use Catbox fallback." : "");
   }
 
   function init() {
