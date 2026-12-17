@@ -1,8 +1,6 @@
 (function () {
   // UNOFFICIAL CSS BETA
-  // Bloxd CSS needs a *direct image* URL (Content-Type: image/*).
-  // OnlyFiles page links (onlyfiles.com/id/name.png) are HTML → broken in CSS.
-  // Catbox returns https://files.catbox.moe/... which is a real image (permanent).
+  // Bloxd CSS needs direct image URLs. freeimage.host → https://iili.io/….png (same host Bloxd packs use).
 
   function $(id) { return document.getElementById(id); }
 
@@ -10,7 +8,39 @@
     return String(name || "image.png").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80) || "image.png";
   }
 
-  /** Permanent direct image URL — works in Bloxd CSS */
+  // Public freeimage.host API key (guest uploads → iili.io)
+  const FREEIMAGE_KEY = "6d207e02198a847aa98d0a2a901485a5";
+
+  /** Permanent iili.io direct image — preferred for Bloxd CSS */
+  async function tryFreeimage(file) {
+    const fd = new FormData();
+    fd.append("key", FREEIMAGE_KEY);
+    fd.append("action", "upload");
+    fd.append("source", file, safeName(file.name));
+    fd.append("format", "json");
+    const res = await fetch("https://freeimage.host/api/1/upload", { method: "POST", body: fd });
+    const text = await res.text();
+    let json;
+    try { json = JSON.parse(text); } catch (_) {
+      throw new Error("freeimage: bad JSON " + text.slice(0, 80));
+    }
+    if (!json || json.status_code !== 200) {
+      const msg =
+        (json && json.error && json.error.message) ||
+        (json && json.status_txt) ||
+        text.slice(0, 120);
+      throw new Error("freeimage: " + msg);
+    }
+    const url =
+      (json.image && json.image.url) ||
+      (json.image && json.image.image && json.image.image.url) ||
+      null;
+    if (!url || !/^https?:\/\//i.test(url)) {
+      throw new Error("freeimage: no image url in response");
+    }
+    return url;
+  }
+
   async function tryCatbox(file) {
     const fd = new FormData();
     fd.append("reqtype", "fileupload");
@@ -23,28 +53,9 @@
     return text;
   }
 
-  async function tryTmpfiles(file) {
-    const fd = new FormData();
-    fd.append("file", file, safeName(file.name));
-    const res = await fetch("https://tmpfiles.org/api/v1/upload", { method: "POST", body: fd });
-    const text = await res.text();
-    let json;
-    try { json = JSON.parse(text); } catch (_) {
-      throw new Error("tmpfiles: bad response");
-    }
-    if (!json || json.status !== "success" || !json.data || !json.data.url) {
-      throw new Error("tmpfiles: " + (json && json.message ? json.message : text.slice(0, 120)));
-    }
-    let url = String(json.data.url).replace("http://", "https://");
-    if (url.indexOf("tmpfiles.org/dl/") === -1) {
-      url = url.replace("tmpfiles.org/", "tmpfiles.org/dl/");
-    }
-    return url;
-  }
-
   async function uploadOne(file) {
     const errors = [];
-    for (const fn of [tryCatbox, tryTmpfiles]) {
+    for (const fn of [tryFreeimage, tryCatbox]) {
       try {
         return await fn(file);
       } catch (e) {
@@ -63,7 +74,7 @@
       status.textContent = "Choose one or more images first.";
       return;
     }
-    status.textContent = "Uploading " + input.files.length + " file(s) to Catbox…";
+    status.textContent = "Uploading " + input.files.length + " file(s) to freeimage.host…";
     list.innerHTML = "";
     const lines = [];
     let ok = 0, fail = 0;
@@ -71,9 +82,11 @@
       try {
         const url = await uploadOne(file);
         ok++;
-        const host = /catbox\.moe/i.test(url)
-          ? " (Catbox · permanent · CSS-ready)"
-          : " (temporary fallback)";
+        const host = /iili\.io/i.test(url)
+          ? " (iili.io · permanent · CSS-ready)"
+          : /catbox\.moe/i.test(url)
+            ? " (Catbox fallback)"
+            : "";
         const li = document.createElement("li");
         li.innerHTML =
           "<code>" +
@@ -95,8 +108,8 @@
     }
     dump.value = lines.join("\n");
     status.textContent =
-      "Done: " + ok + " ok, " + fail + " failed. Use files.catbox.moe links in Bloxd CSS." +
-      (fail ? " If Catbox is blocked, upload on catbox.moe manually." : "");
+      "Done: " + ok + " ok, " + fail + " failed. Prefer https://iili.io/… links for Bloxd CSS." +
+      (fail ? " If upload fails, check console or try again." : "");
   }
 
   function init() {
