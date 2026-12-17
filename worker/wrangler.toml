@@ -1,0 +1,6 @@
+name = "bloxd-css-upload"
+main = "src/index.js"
+compatibility_date = "2024-11-01"
+
+# Optional: wrangler secret put IMGBB_KEY
+# Without it, Worker uses freeimage.host → iili.io links
