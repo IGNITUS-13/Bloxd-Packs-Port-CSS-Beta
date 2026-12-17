@@ -14,7 +14,7 @@
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/model-scale.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/texture-rules.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/gauntlets.js" defer></script>
-<script src="css-beta.js?v=7" defer></script>
+<script src="css-beta.js?v=8" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@d663962/app.js" defer></script>
 </head>
 <body>
@@ -32,7 +32,7 @@
   <section class="hero">
     <p class="eyebrow">CSS / GUI EXPERIMENT</p>
     <h1>CSS Beta.<br><span>Unofficial tests only.</span></h1>
-    <p class="intro">Browsers block direct uploads to freeimage/catbox from this site (CORS → Failed to fetch). Use a free <b>ImgBB</b> API key so the page can upload and return a permanent image URL for Bloxd CSS.</p>
+    <p class="intro">Image uploads go through a <b>Cloudflare Worker</b> (you deploy once) → permanent <code>iili.io</code> links. End users do <b>not</b> need API keys.</p>
   </section>
   <section class="panel">
     <form id="porter-form">
@@ -83,13 +83,18 @@
       <p class="eyebrow" style="color:#ff8a8a">CSS / GUI EXPERIMENT</p>
       <h2 style="font-size:1.1rem;margin:0.25rem 0 0.75rem">Image links for Bloxd CSS</h2>
       <p class="note">
-        1) Get a free key: <a href="https://api.imgbb.com/" target="_blank" rel="noopener">api.imgbb.com</a> (sign up → copy API key)<br>
-        2) Paste it below (saved in this browser only)<br>
-        3) Upload images → permanent direct URL for CSS
+        <b>You (owner) deploy once:</b> see <code>worker/README.md</code> → <code>wrangler deploy</code> → paste the <code>*.workers.dev</code> URL below.<br>
+        After that, anyone can upload images here and get permanent links — <b>no API keys</b>.
       </p>
-      <label class="field">ImgBB API key
-        <input id="css-imgbb-key" type="password" placeholder="Paste API key from api.imgbb.com" autocomplete="off" spellcheck="false">
+      <label class="field">Cloudflare Worker URL
+        <input id="css-worker-url" type="url" placeholder="https://bloxd-css-upload.YOUR_SUBDOMAIN.workers.dev" autocomplete="off" spellcheck="false">
       </label>
+      <details style="margin:0.5rem 0">
+        <summary>Fallback: ImgBB API key (optional)</summary>
+        <label class="field">ImgBB API key
+          <input id="css-imgbb-key" type="password" placeholder="Only if Worker is not deployed" autocomplete="off" spellcheck="false">
+        </label>
+      </details>
       <label class="field">GUI images from Java (widgets, icons, crosshair…)
         <input id="css-images" type="file" accept="image/png,image/jpeg,.png,.jpg" multiple>
       </label>
