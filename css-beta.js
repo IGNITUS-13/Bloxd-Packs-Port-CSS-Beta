@@ -1,7 +1,10 @@
 (function () {
   // UNOFFICIAL CSS BETA
-  // Browser CORS blocks freeimage.host + catbox from GitHub Pages (Failed to fetch).
-  // ImgBB allows Access-Control-Allow-Origin: * → works from the page with a free API key.
+  // Prefer Cloudflare Worker proxy → freeimage → iili.io (no user API key).
+  // Set WORKER_URL after: cd worker && wrangler deploy
+
+  // ← paste your workers.dev URL here after deploy:
+  var WORKER_URL = ""; // e.g. "https://bloxd-css-upload.YOUR_SUBDOMAIN.workers.dev"
 
   function $(id) { return document.getElementById(id); }
 
@@ -9,11 +12,40 @@
     return String(name || "image.png").replace(/[^a-zA-Z0-9._-]+/g, "_").slice(0, 80) || "image.png";
   }
 
-  const KEY_STORAGE = "bloxd_css_beta_imgbb_key";
+  function getWorkerUrl() {
+    var input = $("css-worker-url");
+    var url = (input && input.value && input.value.trim()) || WORKER_URL || "";
+    if (!url) {
+      try { url = localStorage.getItem("bloxd_css_worker_url") || ""; } catch (_) {}
+    }
+    if (url) {
+      try { localStorage.setItem("bloxd_css_worker_url", url); } catch (_) {}
+      if (input && !input.value) input.value = url;
+    }
+    return url.replace(/\/$/, "");
+  }
 
+  async function tryWorker(file) {
+    var base = getWorkerUrl();
+    if (!base) throw new Error("worker: set Worker URL (deploy worker/ then paste workers.dev link)");
+    var fd = new FormData();
+    fd.append("file", file, safeName(file.name));
+    var res = await fetch(base + "/", { method: "POST", body: fd });
+    var text = await res.text();
+    var json;
+    try { json = JSON.parse(text); } catch (_) {
+      throw new Error("worker: bad JSON " + text.slice(0, 80));
+    }
+    if (!json || !json.ok || !json.url) {
+      throw new Error("worker: " + (json && json.error ? json.error : text.slice(0, 120)));
+    }
+    return json.url;
+  }
+
+  var KEY_STORAGE = "bloxd_css_beta_imgbb_key";
   function getImgbbKey() {
-    const input = $("css-imgbb-key");
-    let key = input && input.value ? String(input.value).trim() : "";
+    var input = $("css-imgbb-key");
+    var key = input && input.value ? String(input.value).trim() : "";
     if (!key) {
       try { key = localStorage.getItem(KEY_STORAGE) || ""; } catch (_) {}
     }
@@ -24,64 +56,33 @@
     return key;
   }
 
-  /** ImgBB — CORS OK from browser; permanent direct image URL */
   async function tryImgbb(file) {
-    const key = getImgbbKey();
-    if (!key) {
-      throw new Error("imgbb: paste your free API key above (api.imgbb.com)");
-    }
-    const fd = new FormData();
+    var key = getImgbbKey();
+    if (!key) throw new Error("imgbb: no key");
+    var fd = new FormData();
     fd.append("image", file, safeName(file.name));
-    fd.append("name", safeName(file.name).replace(/\.png$/i, ""));
-    const res = await fetch("https://api.imgbb.com/1/upload?key=" + encodeURIComponent(key), {
+    var res = await fetch("https://api.imgbb.com/1/upload?key=" + encodeURIComponent(key), {
       method: "POST",
       body: fd
     });
-    const text = await res.text();
-    let json;
+    var text = await res.text();
+    var json;
     try { json = JSON.parse(text); } catch (_) {
       throw new Error("imgbb: bad JSON");
     }
     if (!json || !json.success || !json.data) {
-      const msg =
-        (json && json.error && json.error.message) ||
-        (json && json.status_txt) ||
-        text.slice(0, 120);
-      throw new Error("imgbb: " + msg);
+      throw new Error("imgbb: " + ((json && json.error && json.error.message) || "fail"));
     }
-    const url = json.data.display_url || json.data.url || (json.data.image && json.data.image.url);
-    if (!url || !/^https?:\/\//i.test(url)) {
-      throw new Error("imgbb: no image url");
-    }
-    return url;
-  }
-
-  // May fail in browser due to CORS — kept as optional attempt
-  async function tryFreeimage(file) {
-    const fd = new FormData();
-    fd.append("key", "6d207e02198a847aa98d0a2a901485a5");
-    fd.append("action", "upload");
-    fd.append("source", file, safeName(file.name));
-    fd.append("format", "json");
-    const res = await fetch("https://freeimage.host/api/1/upload", { method: "POST", body: fd });
-    const text = await res.text();
-    let json;
-    try { json = JSON.parse(text); } catch (_) {
-      throw new Error("freeimage: bad JSON");
-    }
-    if (!json || json.status_code !== 200) {
-      throw new Error("freeimage: " + ((json && json.error && json.error.message) || "fail"));
-    }
-    const url = (json.image && json.image.url) || null;
-    if (!url) throw new Error("freeimage: no url");
-    return url;
+    return json.data.display_url || json.data.url;
   }
 
   async function uploadOne(file) {
-    const errors = [];
-    for (const fn of [tryImgbb, tryFreeimage]) {
+    var errors = [];
+    var fns = [tryWorker];
+    if (getImgbbKey()) fns.push(tryImgbb);
+    for (var i = 0; i < fns.length; i++) {
       try {
-        return await fn(file);
+        return await fns[i](file);
       } catch (e) {
         errors.push(e && e.message ? e.message : String(e));
       }
@@ -90,32 +91,34 @@
   }
 
   async function onUpload() {
-    const input = $("css-images");
-    const status = $("css-upload-status");
-    const list = $("css-link-list");
-    const dump = $("css-link-dump");
+    var input = $("css-images");
+    var status = $("css-upload-status");
+    var list = $("css-link-list");
+    var dump = $("css-link-dump");
     if (!input || !input.files || !input.files.length) {
       status.textContent = "Choose one or more images first.";
       return;
     }
-    if (!getImgbbKey()) {
-      status.textContent = "Add a free ImgBB API key first (link above the field). Required because browsers block other hosts (CORS).";
+    if (!getWorkerUrl() && !getImgbbKey()) {
+      status.textContent =
+        "Deploy the Worker (see worker/README.md) and paste the workers.dev URL, or use an ImgBB key as fallback.";
       return;
     }
-    status.textContent = "Uploading " + input.files.length + " file(s) to ImgBB…";
+    status.textContent = "Uploading " + input.files.length + " file(s)…";
     list.innerHTML = "";
-    const lines = [];
-    let ok = 0, fail = 0;
-    for (const file of input.files) {
+    var lines = [];
+    var ok = 0, fail = 0;
+    for (var j = 0; j < input.files.length; j++) {
+      var file = input.files[j];
       try {
-        const url = await uploadOne(file);
+        var url = await uploadOne(file);
         ok++;
-        const host = /ibb\.co|imgbb/i.test(url)
-          ? " (ImgBB · permanent · CSS-ready)"
-          : /iili\.io/i.test(url)
-            ? " (iili.io · permanent)"
+        var host = /iili\.io/i.test(url)
+          ? " (iili.io · permanent)"
+          : /ibb\.co|imgbb/i.test(url)
+            ? " (ImgBB · permanent)"
             : "";
-        const li = document.createElement("li");
+        var li = document.createElement("li");
         li.innerHTML =
           "<code>" +
           file.name +
@@ -129,28 +132,35 @@
         lines.push(file.name + " " + url);
       } catch (e) {
         fail++;
-        const li = document.createElement("li");
-        li.textContent = file.name + " — failed: " + (e && e.message ? e.message : e);
-        list.appendChild(li);
+        var li2 = document.createElement("li");
+        li2.textContent = file.name + " — failed: " + (e && e.message ? e.message : e);
+        list.appendChild(li2);
       }
     }
     dump.value = lines.join("\n");
-    status.textContent =
-      "Done: " + ok + " ok, " + fail + " failed." +
-      (fail ? " Check API key at api.imgbb.com if ImgBB rejected it." : "");
+    status.textContent = "Done: " + ok + " ok, " + fail + " failed.";
   }
 
   function init() {
-    const btn = $("css-upload-btn");
+    var btn = $("css-upload-btn");
     if (btn) btn.addEventListener("click", onUpload);
-    const keyInput = $("css-imgbb-key");
+    var keyInput = $("css-imgbb-key");
     if (keyInput) {
       try {
-        const saved = localStorage.getItem(KEY_STORAGE);
+        var saved = localStorage.getItem(KEY_STORAGE);
         if (saved) keyInput.value = saved;
       } catch (_) {}
-      keyInput.addEventListener("change", function () {
-        try { localStorage.setItem(KEY_STORAGE, keyInput.value.trim()); } catch (_) {}
+    }
+    var wInput = $("css-worker-url");
+    if (wInput) {
+      try {
+        var w = localStorage.getItem("bloxd_css_worker_url");
+        if (w) wInput.value = w;
+      } catch (_) {}
+      wInput.addEventListener("change", function () {
+        try {
+          localStorage.setItem("bloxd_css_worker_url", wInput.value.trim());
+        } catch (_) {}
       });
     }
   }
