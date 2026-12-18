@@ -1,13 +1,8 @@
 /**
  * Bloxd CSS Beta — upload proxy Worker
- * Receives an image from the browser, uploads to freeimage.host server-side
- * (no browser CORS), returns permanent https://iili.io/… URL.
- *
- * Deploy: see worker/README.md
- * Optional secret IMGBB_KEY: if set, prefer ImgBB; else freeimage public key.
+ * freeimage.host blocks many Cloudflare IPs → use ImgBB secret (set once).
+ * Dashboard: Worker → Settings → Variables → IMGBB_KEY (Encrypt)
  */
-
-const FREEIMAGE_KEY = "6d207e02198a847aa98d0a2a901485a5";
 
 const ALLOW_ORIGINS = [
   "https://ignitus-13.github.io",
@@ -40,31 +35,6 @@ function json(data, status, origin) {
   });
 }
 
-async function uploadFreeimage(file) {
-  const fd = new FormData();
-  fd.append("key", FREEIMAGE_KEY);
-  fd.append("action", "upload");
-  fd.append("source", file, file.name || "image.png");
-  fd.append("format", "json");
-  const res = await fetch("https://freeimage.host/api/1/upload", {
-    method: "POST",
-    body: fd,
-  });
-  const data = await res.json();
-  if (!data || data.status_code !== 200) {
-    const msg =
-      (data && data.error && data.error.message) ||
-      (data && data.status_txt) ||
-      "freeimage upload failed";
-    throw new Error(msg);
-  }
-  const url =
-    (data.image && data.image.url) ||
-    (data.image && data.image.image && data.image.image.url);
-  if (!url) throw new Error("freeimage: no url in response");
-  return url;
-}
-
 async function uploadImgbb(file, key) {
   const fd = new FormData();
   fd.append("image", file, file.name || "image.png");
@@ -80,7 +50,44 @@ async function uploadImgbb(file, key) {
       "imgbb upload failed";
     throw new Error(msg);
   }
-  return data.data.display_url || data.data.url;
+  const url = data.data.display_url || data.data.url;
+  if (!url) throw new Error("imgbb: no url");
+  return url;
+}
+
+async function uploadFreeimage(file) {
+  const fd = new FormData();
+  fd.append("key", "6d207e02198a847aa98d0a2a901485a5");
+  fd.append("action", "upload");
+  fd.append("source", file, file.name || "image.png");
+  fd.append("format", "json");
+  const res = await fetch("https://freeimage.host/api/1/upload", {
+    method: "POST",
+    body: fd,
+    headers: {
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    },
+  });
+  const text = await res.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error("freeimage: " + text.slice(0, 120));
+  }
+  if (!data || data.status_code !== 200) {
+    const msg =
+      (data && data.error && data.error.message) ||
+      (data && data.status_txt) ||
+      text.slice(0, 120);
+    throw new Error(String(msg));
+  }
+  const url =
+    (data.image && data.image.url) ||
+    (data.image && data.image.image && data.image.image.url);
+  if (!url) throw new Error("freeimage: no url");
+  return url;
 }
 
 export default {
@@ -96,6 +103,7 @@ export default {
         {
           ok: true,
           service: "bloxd-css-upload-proxy",
+          has_imgbb: !!(env && env.IMGBB_KEY),
           usage: "POST multipart field 'file' or 'image'",
         },
         200,
@@ -113,25 +121,30 @@ export default {
       if (!file || typeof file === "string") {
         return json({ ok: false, error: "Missing file field" }, 400, origin);
       }
-
-      // Size guard ~8 MB
       if (file.size && file.size > 8 * 1024 * 1024) {
         return json({ ok: false, error: "File too large (max 8MB)" }, 400, origin);
       }
 
-      let url;
+      const errors = [];
       if (env && env.IMGBB_KEY) {
         try {
-          url = await uploadImgbb(file, env.IMGBB_KEY);
+          const url = await uploadImgbb(file, env.IMGBB_KEY);
+          return json({ ok: true, url, host: "imgbb" }, 200, origin);
         } catch (e) {
-          // fall through to freeimage
-          url = await uploadFreeimage(file);
+          errors.push("imgbb: " + (e.message || e));
         }
       } else {
-        url = await uploadFreeimage(file);
+        errors.push("imgbb: IMGBB_KEY secret not set on Worker");
       }
 
-      return json({ ok: true, url }, 200, origin);
+      try {
+        const url = await uploadFreeimage(file);
+        return json({ ok: true, url, host: "freeimage" }, 200, origin);
+      } catch (e) {
+        errors.push("freeimage: " + (e.message || e));
+      }
+
+      return json({ ok: false, error: errors.join(" | ") }, 502, origin);
     } catch (e) {
       return json(
         { ok: false, error: e && e.message ? e.message : String(e) },
