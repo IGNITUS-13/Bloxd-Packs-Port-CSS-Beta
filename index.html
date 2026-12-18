@@ -14,7 +14,7 @@
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/model-scale.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/texture-rules.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/gauntlets.js" defer></script>
-<script src="css-beta.js?v=8" defer></script>
+<script src="crosshair-port.js?v=1" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@d663962/app.js" defer></script>
 </head>
 <body>
@@ -31,8 +31,8 @@
 <main>
   <section class="hero">
     <p class="eyebrow">CSS / GUI EXPERIMENT</p>
-    <h1>CSS Beta.<br><span>Unofficial tests only.</span></h1>
-    <p class="intro">Image uploads go through a <b>Cloudflare Worker</b> (you deploy once) → permanent <code>iili.io</code> links. End users do <b>not</b> need API keys.</p>
+    <h1>CSS Beta.<br><span>Crosshair from Java pack.</span></h1>
+    <p class="intro">Drop a Minecraft Java ZIP. The page finds <code>crosshair.png</code>, uploads it via your Worker, and adds <code>Crosshair.css</code> to the Bloxd pack. No manual image upload.</p>
   </section>
   <section class="panel">
     <form id="porter-form">
@@ -79,31 +79,14 @@
       <input id="include-css" type="checkbox" style="display:none" tabindex="-1" aria-hidden="true">
       <button class="primary" id="convert-btn" type="submit">Convert pack <span>↗</span></button>
     </form>
-    <div class="panel" id="css-beta-panel" style="margin-top:1rem;border:1px solid #5c1a1a;padding:1rem;border-radius:8px;">
-      <p class="eyebrow" style="color:#ff8a8a">CSS / GUI EXPERIMENT</p>
-      <h2 style="font-size:1.1rem;margin:0.25rem 0 0.75rem">Image links for Bloxd CSS</h2>
-      <p class="note">
-        <b>You (owner) deploy once:</b> see <code>worker/README.md</code> → <code>wrangler deploy</code> → paste the <code>*.workers.dev</code> URL below.<br>
-        After that, anyone can upload images here and get permanent links — <b>no API keys</b>.
+    <div class="panel" style="margin-top:1rem;border:1px solid #333;padding:1rem;border-radius:8px;">
+      <p class="eyebrow">CROSSHAIR (AUTO)</p>
+      <p class="note">Looks for <code>assets/minecraft/textures/gui/sprites/hud/crosshair.png</code> in the Java ZIP, uploads it, and puts <code>Crosshair.css</code> in the download.</p>
+      <div id="css-crosshair-status" class="status">Waiting for a Java pack…</div>
+      <p style="margin-top:0.5rem">
+        <a id="css-crosshair-link" href="#" target="_blank" rel="noopener" hidden></a>
       </p>
-      <label class="field">Cloudflare Worker URL
-        <input id="css-worker-url" type="url" placeholder="https://bloxd-css-upload.YOUR_SUBDOMAIN.workers.dev" autocomplete="off" spellcheck="false">
-      </label>
-      <details style="margin:0.5rem 0">
-        <summary>Fallback: ImgBB API key (optional)</summary>
-        <label class="field">ImgBB API key
-          <input id="css-imgbb-key" type="password" placeholder="Only if Worker is not deployed" autocomplete="off" spellcheck="false">
-        </label>
-      </details>
-      <label class="field">GUI images from Java (widgets, icons, crosshair…)
-        <input id="css-images" type="file" accept="image/png,image/jpeg,.png,.jpg" multiple>
-      </label>
-      <button type="button" class="primary small" id="css-upload-btn">Upload & get links</button>
-      <div id="css-upload-status" class="status" style="margin-top:0.5rem">No images uploaded.</div>
-      <details style="margin-top:0.75rem" open><summary>Generated link list</summary>
-        <ul id="css-link-list"></ul>
-        <textarea id="css-link-dump" rows="6" style="width:100%;font-family:monospace;font-size:12px;background:#111;color:#ccc;border:1px solid #333;border-radius:6px;padding:8px;" placeholder="URLs appear here"></textarea>
-      </details>
+      <img id="css-crosshair-preview" alt="Crosshair preview" hidden style="image-rendering:pixelated;width:48px;height:48px;background:#222;border-radius:6px;margin-top:0.5rem;">
     </div>
     <div id="status" class="status" role="status" aria-live="polite">Choose a ZIP to start.</div>
     <div id="results" class="results" hidden>
