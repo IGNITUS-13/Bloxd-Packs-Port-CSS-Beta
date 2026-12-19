@@ -1,7 +1,9 @@
 /**
- * CSS Beta — crosshair port (non-blocking).
- * app.js on drop sets selected=File and clears input.value, so input.files is empty.
- * We hook JSZip.loadAsync: every time the pack is loaded, we scan that ZIP.
+ * CSS Beta — crosshair from Java pack.
+ * Modern packs: sprites/hud/crosshair.png
+ * Classic packs: crop top-left of textures/gui/icons.png
+ *   Vanilla atlas 256×256 → crosshair is 16×16 at (0,0).
+ *   HD: size = 16 * (width/256)
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
@@ -72,17 +74,19 @@
     return candidates.length ? candidates[0] : null;
   }
 
+  /** Any icons.png under gui/ */
   function findIconsEntry(zip) {
     var names = Object.keys(zip.files || {});
+    var best = null;
     for (var i = 0; i < names.length; i++) {
       var raw = names[i];
       if (zip.files[raw].dir) continue;
       var n = pathOf(raw).toLowerCase();
-      if (/\/gui\/icons\.png$/.test(n) || /textures\/gui\/icons\.png$/.test(n)) {
-        return raw;
-      }
+      if (!/icons\.png$/.test(n)) continue;
+      if (/gui/.test(n) || /textures/.test(n)) return raw;
+      if (!best) best = raw;
     }
-    return null;
+    return best;
   }
 
   function loadImageFromBlob(blob) {
@@ -101,15 +105,30 @@
     });
   }
 
+  /**
+   * Vanilla icons.png layout (256 base):
+   * crosshair at (0,0) size 16×16.
+   * HD packs scale linearly with atlas width.
+   */
   async function cropCrosshairFromIcons(blob) {
     var img = await loadImageFromBlob(blob);
-    var size = Math.min(16, img.width, img.height);
+    var base = 256;
+    var scale = Math.max(1, Math.round(img.width / base)) || 1;
+    // if not multiple of 256, still use width/256 float
+    if (img.width % base !== 0) {
+      scale = img.width / base;
+    }
+    var size = Math.max(1, Math.round(16 * scale));
+    size = Math.min(size, img.width, img.height);
+
     var canvas = document.createElement("canvas");
     canvas.width = size;
     canvas.height = size;
     var ctx = canvas.getContext("2d");
     ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, size, size);
     ctx.drawImage(img, 0, 0, size, size, 0, 0, size, size);
+
     return new Promise(function (resolve, reject) {
       canvas.toBlob(function (b) {
         if (!b) reject(new Error("canvas toBlob failed"));
@@ -139,7 +158,7 @@
 
   function buildCrosshairCss(imageUrl) {
     return [
-      "/* Auto-ported crosshair from Java pack */",
+      "/* Auto-ported crosshair from Java pack (icons.png or crosshair.png) */",
       ".CrossHair, .crosshair, .Crosshair, #crosshair, .hud-crosshair {",
       '  background-image: url("' + imageUrl + '") !important;',
       "  background-size: contain !important;",
@@ -169,8 +188,8 @@
       } else {
         var iconsName = findIconsEntry(zip);
         if (iconsName) {
-          sourceLabel = iconsName + " (crop)";
-          setStatus("No crosshair.png — cropping icons.png…");
+          sourceLabel = iconsName + " → crop (0,0)";
+          setStatus("Cropping crosshair from icons.png (top-left)…");
           var iconsBlob = await zip.files[iconsName].async("blob");
           iconsBlob = new Blob([iconsBlob], { type: "image/png" });
           blob = await cropCrosshairFromIcons(iconsBlob);
@@ -178,21 +197,7 @@
       }
 
       if (!blob) {
-        var sample = Object.keys(zip.files)
-          .filter(function (n) {
-            var p = pathOf(n).toLowerCase();
-            return (
-              !zip.files[n].dir &&
-              /\.png$/i.test(p) &&
-              (/gui|hud|cross|icon/i.test(p))
-            );
-          })
-          .slice(0, 8);
-        setStatus(
-          "No crosshair in this pack. Sample: " +
-            (sample.length ? sample.join(" | ") : "(no gui/hud pngs)") +
-            " — convert still works."
-        );
+        setStatus("No crosshair.png or icons.png in this pack — convert still works.");
         pendingCss = null;
         pendingUrl = null;
         lastKey = key;
@@ -220,7 +225,6 @@
   function installZipHook() {
     if (!window.JSZip) return;
 
-    // Inject Crosshair.css into output ZIP
     if (JSZip.prototype && !JSZip.prototype.__crosshairGenHooked) {
       var origGen = JSZip.prototype.generateAsync;
       if (typeof origGen === "function") {
@@ -237,7 +241,6 @@
       }
     }
 
-    // Capture every pack load (change + drop both call loadAsync)
     if (!JSZip.__crosshairLoadHooked) {
       var origLoad = JSZip.loadAsync.bind(JSZip);
       JSZip.loadAsync = function (data, options) {
@@ -273,7 +276,6 @@
     setTimeout(installZipHook, 300);
     setTimeout(installZipHook, 1000);
 
-    // Also capture drop files ourselves (before input is cleared)
     var drop = $("dropzone");
     if (drop) {
       drop.addEventListener(
