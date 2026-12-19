@@ -1,9 +1,7 @@
 /**
  * CSS Beta — crosshair from Java pack.
- * Modern packs: sprites/hud/crosshair.png
- * Classic packs: crop top-left of textures/gui/icons.png
- *   Vanilla atlas 256×256 → crosshair is 16×16 at (0,0).
- *   HD: size = 16 * (width/256)
+ * Prefer sprites/hud/crosshair.png; else crop best cross-like cell from icons.png.
+ * Vanilla default is (0,0) 16×16 on 256 atlas, but some packs put solid UI there.
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
@@ -74,7 +72,6 @@
     return candidates.length ? candidates[0] : null;
   }
 
-  /** Any icons.png under gui/ */
   function findIconsEntry(zip) {
     var names = Object.keys(zip.files || {});
     var best = null;
@@ -105,32 +102,108 @@
     });
   }
 
+  /** Score a cell: prefer sparse “+” shapes, reject solid slots */
+  function scoreCell(data, size) {
+    var opaque = 0;
+    var sumR = 0,
+      sumG = 0,
+      sumB = 0;
+    var sumX = 0,
+      sumY = 0;
+    var mid = (size - 1) / 2;
+    var axis = 0;
+    for (var y = 0; y < size; y++) {
+      for (var x = 0; x < size; x++) {
+        var i = (y * size + x) * 4;
+        var a = data[i + 3];
+        if (a < 30) continue;
+        opaque++;
+        sumR += data[i];
+        sumG += data[i + 1];
+        sumB += data[i + 2];
+        sumX += x;
+        sumY += y;
+        if (Math.abs(x - mid) <= size * 0.2 || Math.abs(y - mid) <= size * 0.2) axis++;
+      }
+    }
+    if (opaque === 0) return -1;
+    var fill = opaque / (size * size);
+    // solid colored square (slot / bar segment)
+    if (fill > 0.55) return -1;
+    // almost empty
+    if (fill < 0.02) return -1;
+    var cx = sumX / opaque;
+    var cy = sumY / opaque;
+    var centerDist = Math.hypot(cx - mid, cy - mid);
+    var score = 0;
+    if (fill >= 0.04 && fill <= 0.35) score += 4;
+    else if (fill <= 0.5) score += 1;
+    if (centerDist < size * 0.25) score += 2;
+    if (axis / opaque > 0.55) score += 2; // mass on axes → cross-like
+    // prefer bright (vanilla crosshair is white)
+    var avg = (sumR + sumG + sumB) / (opaque * 3);
+    if (avg > 180) score += 1;
+    return score;
+  }
+
   /**
-   * Vanilla icons.png layout (256 base):
-   * crosshair at (0,0) size 16×16.
-   * HD packs scale linearly with atlas width.
+   * Find best crosshair cell in icons.png.
+   * Default vanilla: (0,0). Scan top of atlas for better match if 0,0 is a solid slot.
    */
   async function cropCrosshairFromIcons(blob) {
     var img = await loadImageFromBlob(blob);
-    var base = 256;
-    var scale = Math.max(1, Math.round(img.width / base)) || 1;
-    // if not multiple of 256, still use width/256 float
-    if (img.width % base !== 0) {
-      scale = img.width / base;
-    }
+    var scale = img.width / 256;
+    if (!(scale > 0)) scale = 1;
     var size = Math.max(1, Math.round(16 * scale));
     size = Math.min(size, img.width, img.height);
 
     var canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
     var ctx = canvas.getContext("2d");
+    canvas.width = img.width;
+    canvas.height = img.height;
     ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, size, size);
-    ctx.drawImage(img, 0, 0, size, size, 0, 0, size, size);
+    ctx.drawImage(img, 0, 0);
+
+    var best = { score: -1, x: 0, y: 0 };
+    // scan top 4 rows of 16-cells (crosshair is always top of icons)
+    var maxY = Math.min(img.height, Math.round(64 * scale));
+    var maxX = Math.min(img.width, Math.round(128 * scale));
+    for (var y = 0; y + size <= maxY; y += size) {
+      for (var x = 0; x + size <= maxX; x += size) {
+        var sample = ctx.getImageData(x, y, size, size).data;
+        var sc = scoreCell(sample, size);
+        // slight preference for classic (0,0)
+        if (x === 0 && y === 0 && sc >= 0) sc += 0.5;
+        if (sc > best.score) best = { score: sc, x: x, y: y };
+      }
+    }
+
+    if (best.score < 0) {
+      // fallback classic position
+      best = { score: 0, x: 0, y: 0 };
+    }
+
+    var out = document.createElement("canvas");
+    out.width = size;
+    out.height = size;
+    var octx = out.getContext("2d");
+    octx.imageSmoothingEnabled = false;
+    octx.clearRect(0, 0, size, size);
+    octx.drawImage(img, best.x, best.y, size, size, 0, 0, size, size);
+
+    setStatus(
+      "Cropping icons.png at (" +
+        best.x +
+        "," +
+        best.y +
+        ") size " +
+        size +
+        " score " +
+        best.score.toFixed(1)
+    );
 
     return new Promise(function (resolve, reject) {
-      canvas.toBlob(function (b) {
+      out.toBlob(function (b) {
         if (!b) reject(new Error("canvas toBlob failed"));
         else resolve(b);
       }, "image/png");
@@ -158,7 +231,7 @@
 
   function buildCrosshairCss(imageUrl) {
     return [
-      "/* Auto-ported crosshair from Java pack (icons.png or crosshair.png) */",
+      "/* Auto-ported crosshair from Java pack */",
       ".CrossHair, .crosshair, .Crosshair, #crosshair, .hud-crosshair {",
       '  background-image: url("' + imageUrl + '") !important;',
       "  background-size: contain !important;",
@@ -188,8 +261,8 @@
       } else {
         var iconsName = findIconsEntry(zip);
         if (iconsName) {
-          sourceLabel = iconsName + " → crop (0,0)";
-          setStatus("Cropping crosshair from icons.png (top-left)…");
+          sourceLabel = iconsName;
+          setStatus("Scanning icons.png for crosshair cell…");
           var iconsBlob = await zip.files[iconsName].async("blob");
           iconsBlob = new Blob([iconsBlob], { type: "image/png" });
           blob = await cropCrosshairFromIcons(iconsBlob);
@@ -197,7 +270,7 @@
       }
 
       if (!blob) {
-        setStatus("No crosshair.png or icons.png in this pack — convert still works.");
+        setStatus("No crosshair.png or icons.png — convert still works.");
         pendingCss = null;
         pendingUrl = null;
         lastKey = key;
@@ -205,7 +278,7 @@
         return;
       }
 
-      setStatus("Uploading crosshair (" + sourceLabel + ")…");
+      setStatus("Uploading crosshair…");
       var url = await uploadBlob(blob, "crosshair.png");
       pendingUrl = url;
       pendingCss = buildCrosshairCss(url);
