@@ -1,12 +1,14 @@
 /**
- * CSS Beta — best-effort crosshair port. NEVER blocks pack conversion.
+ * CSS Beta — crosshair port (non-blocking).
+ * app.js on drop sets selected=File and clears input.value, so input.files is empty.
+ * We hook JSZip.loadAsync: every time the pack is loaded, we scan that ZIP.
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
 
   var pendingCss = null;
   var pendingUrl = null;
-  var lastFileKey = "";
+  var lastKey = "";
   var busy = false;
 
   function $(id) {
@@ -76,7 +78,7 @@
       var raw = names[i];
       if (zip.files[raw].dir) continue;
       var n = pathOf(raw).toLowerCase();
-      if (/textures\/gui\/icons\.png$/.test(n) || /\/gui\/icons\.png$/.test(n)) {
+      if (/\/gui\/icons\.png$/.test(n) || /textures\/gui\/icons\.png$/.test(n)) {
         return raw;
       }
     }
@@ -149,24 +151,12 @@
     ].join("\n");
   }
 
-  async function prepareCrosshairFromJavaZip(file) {
-    if (!file) {
-      setStatus("Waiting for a Java pack…");
-      return false;
-    }
-    var key = file.name + ":" + file.size + ":" + (file.lastModified || 0);
-    if (busy) return false;
-    if (key === lastFileKey && pendingCss) {
-      setStatus("Crosshair ready: " + pendingUrl);
-      return true;
-    }
+  async function processZip(zip, label) {
+    var key = label || "zip";
+    if (busy && key === lastKey) return;
     busy = true;
-    pendingCss = null;
-    pendingUrl = null;
-    setStatus("Looking for crosshair in " + file.name + "…");
+    setStatus("Looking for crosshair in " + key + "…");
     try {
-      if (typeof JSZip === "undefined") throw new Error("JSZip not loaded");
-      var zip = await JSZip.loadAsync(file);
       var entryName = findCrosshairEntry(zip);
       var blob = null;
       var sourceLabel = "";
@@ -188,59 +178,87 @@
       }
 
       if (!blob) {
-        setStatus("No crosshair in this pack (optional). Convert still works.");
-        lastFileKey = key;
+        var sample = Object.keys(zip.files)
+          .filter(function (n) {
+            var p = pathOf(n).toLowerCase();
+            return (
+              !zip.files[n].dir &&
+              /\.png$/i.test(p) &&
+              (/gui|hud|cross|icon/i.test(p))
+            );
+          })
+          .slice(0, 8);
+        setStatus(
+          "No crosshair in this pack. Sample: " +
+            (sample.length ? sample.join(" | ") : "(no gui/hud pngs)") +
+            " — convert still works."
+        );
+        pendingCss = null;
+        pendingUrl = null;
+        lastKey = key;
         busy = false;
-        return false;
+        return;
       }
 
-      setStatus("Uploading crosshair…");
+      setStatus("Uploading crosshair (" + sourceLabel + ")…");
       var url = await uploadBlob(blob, "crosshair.png");
       pendingUrl = url;
       pendingCss = buildCrosshairCss(url);
-      lastFileKey = key;
+      lastKey = key;
       setStatus("Crosshair ready: " + url);
       showPreview(url);
-      busy = false;
-      return true;
     } catch (e) {
       setStatus(
         "Crosshair skipped: " +
           (e && e.message ? e.message : e) +
           " — convert still works."
       );
-      busy = false;
-      return false;
     }
+    busy = false;
   }
 
   function installZipHook() {
-    if (!window.JSZip || !JSZip.prototype || JSZip.prototype.__crosshairHooked) return;
-    var proto = JSZip.prototype;
-    var orig = proto.generateAsync;
-    if (typeof orig !== "function") return;
-    proto.generateAsync = function (options) {
-      try {
-        if (pendingCss) {
-          this.file("css/Crosshair.css", pendingCss);
-          this.file("Crosshair.css", pendingCss);
-        }
-      } catch (_) {}
-      return orig.apply(this, arguments);
-    };
-    proto.__crosshairHooked = true;
-  }
+    if (!window.JSZip) return;
 
-  function currentPackFile() {
-    var input = $("pack-file");
-    if (input && input.files && input.files[0]) return input.files[0];
-    return null;
-  }
+    // Inject Crosshair.css into output ZIP
+    if (JSZip.prototype && !JSZip.prototype.__crosshairGenHooked) {
+      var origGen = JSZip.prototype.generateAsync;
+      if (typeof origGen === "function") {
+        JSZip.prototype.generateAsync = function (options) {
+          try {
+            if (pendingCss) {
+              this.file("css/Crosshair.css", pendingCss);
+              this.file("Crosshair.css", pendingCss);
+            }
+          } catch (_) {}
+          return origGen.apply(this, arguments);
+        };
+        JSZip.prototype.__crosshairGenHooked = true;
+      }
+    }
 
-  function triggerFromInput() {
-    installZipHook();
-    var f = currentPackFile();
-    if (f) prepareCrosshairFromJavaZip(f);
+    // Capture every pack load (change + drop both call loadAsync)
+    if (!JSZip.__crosshairLoadHooked) {
+      var origLoad = JSZip.loadAsync.bind(JSZip);
+      JSZip.loadAsync = function (data, options) {
+        var p = origLoad(data, options);
+        try {
+          var isBlob =
+            (typeof Blob !== "undefined" && data instanceof Blob) ||
+            (typeof File !== "undefined" && data instanceof File);
+          if (isBlob) {
+            var label =
+              (data && data.name) ||
+              (data && data.size ? "pack-" + data.size : "pack");
+            p.then(function (zip) {
+              processZip(zip, label);
+            }).catch(function () {});
+          }
+        } catch (_) {}
+        return p;
+      };
+      JSZip.__crosshairLoadHooked = true;
+    }
   }
 
   function init() {
@@ -252,44 +270,30 @@
 
     installZipHook();
     setTimeout(installZipHook, 0);
-    setTimeout(installZipHook, 500);
+    setTimeout(installZipHook, 300);
+    setTimeout(installZipHook, 1000);
 
-    var input = $("pack-file");
-    if (input) input.addEventListener("change", triggerFromInput);
-
+    // Also capture drop files ourselves (before input is cleared)
     var drop = $("dropzone");
     if (drop) {
       drop.addEventListener(
         "drop",
-        function () {
-          setTimeout(triggerFromInput, 100);
-          setTimeout(triggerFromInput, 400);
+        function (e) {
+          try {
+            var f =
+              e.dataTransfer &&
+              e.dataTransfer.files &&
+              e.dataTransfer.files[0];
+            if (f && typeof JSZip !== "undefined") {
+              setStatus("Loading pack for crosshair…");
+              JSZip.loadAsync(f).then(function (zip) {
+                processZip(zip, f.name);
+              });
+            }
+          } catch (_) {}
         },
         true
       );
-    }
-
-    // Do NOT preventDefault on convert — only kick off crosshair in background
-    var form = $("porter-form");
-    if (form) {
-      form.addEventListener(
-        "submit",
-        function () {
-          installZipHook();
-          var f = currentPackFile();
-          if (f && !pendingCss && !busy) prepareCrosshairFromJavaZip(f);
-        },
-        true
-      );
-    }
-
-    var btn = $("convert-btn");
-    if (btn) {
-      btn.addEventListener("click", function () {
-        installZipHook();
-        var f = currentPackFile();
-        if (f && !pendingCss && !busy) prepareCrosshairFromJavaZip(f);
-      });
     }
   }
 
