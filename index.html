@@ -14,7 +14,7 @@
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/model-scale.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/texture-rules.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/gauntlets.js" defer></script>
-<script src="crosshair-port.js?v=1" defer></script>
+<script src="crosshair-port.js?v=2" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@d663962/app.js" defer></script>
 </head>
 <body>
@@ -32,7 +32,7 @@
   <section class="hero">
     <p class="eyebrow">CSS / GUI EXPERIMENT</p>
     <h1>CSS Beta.<br><span>Crosshair from Java pack.</span></h1>
-    <p class="intro">Drop a Minecraft Java ZIP. The page finds <code>crosshair.png</code>, uploads it via your Worker, and adds <code>Crosshair.css</code> to the Bloxd pack. No manual image upload.</p>
+    <p class="intro">Drop a Minecraft Java ZIP. The page finds the crosshair (or crops it from <code>icons.png</code>), uploads it, and adds <code>Crosshair.css</code> to the Bloxd pack.</p>
   </section>
   <section class="panel">
     <form id="porter-form">
@@ -81,7 +81,7 @@
     </form>
     <div class="panel" style="margin-top:1rem;border:1px solid #333;padding:1rem;border-radius:8px;">
       <p class="eyebrow">CROSSHAIR (AUTO)</p>
-      <p class="note">Looks for <code>assets/minecraft/textures/gui/sprites/hud/crosshair.png</code> in the Java ZIP, uploads it, and puts <code>Crosshair.css</code> in the download.</p>
+      <p class="note">Searches any <code>*crosshair*.png</code> under the pack, or crops top-left of <code>gui/icons.png</code> for older packs. Runs when you select the ZIP and again when you convert.</p>
       <div id="css-crosshair-status" class="status">Waiting for a Java pack…</div>
       <p style="margin-top:0.5rem">
         <a id="css-crosshair-link" href="#" target="_blank" rel="noopener" hidden></a>
