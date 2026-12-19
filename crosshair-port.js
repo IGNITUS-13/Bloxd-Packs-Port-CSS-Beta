@@ -1,6 +1,5 @@
 /**
- * CSS Beta — extract crosshair from Java pack → Worker → Crosshair.css
- * Runs on file select AND before convert (dropzone often skips change events).
+ * CSS Beta — best-effort crosshair port. NEVER blocks pack conversion.
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
@@ -45,7 +44,6 @@
     }
   }
 
-  /** Prefer dedicated crosshair.png; avoid attack-indicator variants */
   function findCrosshairEntry(zip) {
     var names = Object.keys(zip.files || {});
     var candidates = [];
@@ -58,7 +56,6 @@
       if (/attack_indicator|attack-indicator/.test(n)) continue;
       candidates.push(raw);
     }
-    // rank: sprites/hud/crosshair.png first
     candidates.sort(function (a, b) {
       var na = pathOf(a).toLowerCase();
       var nb = pathOf(b).toLowerCase();
@@ -102,7 +99,6 @@
     });
   }
 
-  /** Vanilla icons.png: crosshair is top-left ~16×16 */
   async function cropCrosshairFromIcons(blob) {
     var img = await loadImageFromBlob(blob);
     var size = Math.min(16, img.width, img.height);
@@ -113,13 +109,10 @@
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(img, 0, 0, size, size, 0, 0, size, size);
     return new Promise(function (resolve, reject) {
-      canvas.toBlob(
-        function (b) {
-          if (!b) reject(new Error("canvas toBlob failed"));
-          else resolve(b);
-        },
-        "image/png"
-      );
+      canvas.toBlob(function (b) {
+        if (!b) reject(new Error("canvas toBlob failed"));
+        else resolve(b);
+      }, "image/png");
     });
   }
 
@@ -172,9 +165,7 @@
     pendingUrl = null;
     setStatus("Looking for crosshair in " + file.name + "…");
     try {
-      if (typeof JSZip === "undefined") {
-        throw new Error("JSZip not loaded yet");
-      }
+      if (typeof JSZip === "undefined") throw new Error("JSZip not loaded");
       var zip = await JSZip.loadAsync(file);
       var entryName = findCrosshairEntry(zip);
       var blob = null;
@@ -188,8 +179,8 @@
       } else {
         var iconsName = findIconsEntry(zip);
         if (iconsName) {
-          sourceLabel = iconsName + " (crop 16×16)";
-          setStatus("No crosshair.png — cropping from icons.png…");
+          sourceLabel = iconsName + " (crop)";
+          setStatus("No crosshair.png — cropping icons.png…");
           var iconsBlob = await zip.files[iconsName].async("blob");
           iconsBlob = new Blob([iconsBlob], { type: "image/png" });
           blob = await cropCrosshairFromIcons(iconsBlob);
@@ -197,23 +188,13 @@
       }
 
       if (!blob) {
-        // debug: list gui pngs so user sees what pack has
-        var guiPngs = Object.keys(zip.files)
-          .filter(function (n) {
-            var p = pathOf(n).toLowerCase();
-            return !zip.files[n].dir && /gui/i.test(p) && /\.png$/i.test(p);
-          })
-          .slice(0, 12);
-        setStatus(
-          "No crosshair in this pack. GUI PNGs sample: " +
-            (guiPngs.length ? guiPngs.join(", ") : "(none)")
-        );
+        setStatus("No crosshair in this pack (optional). Convert still works.");
         lastFileKey = key;
         busy = false;
         return false;
       }
 
-      setStatus("Uploading crosshair (" + sourceLabel + ")…");
+      setStatus("Uploading crosshair…");
       var url = await uploadBlob(blob, "crosshair.png");
       pendingUrl = url;
       pendingCss = buildCrosshairCss(url);
@@ -223,7 +204,11 @@
       busy = false;
       return true;
     } catch (e) {
-      setStatus("Crosshair failed: " + (e && e.message ? e.message : e));
+      setStatus(
+        "Crosshair skipped: " +
+          (e && e.message ? e.message : e) +
+          " — convert still works."
+      );
       busy = false;
       return false;
     }
@@ -266,70 +251,46 @@
     } catch (_) {}
 
     installZipHook();
-    // JSZip may load just after this script in defer order — retry hook
     setTimeout(installZipHook, 0);
     setTimeout(installZipHook, 500);
 
     var input = $("pack-file");
-    if (input) {
-      input.addEventListener("change", triggerFromInput);
-    }
+    if (input) input.addEventListener("change", triggerFromInput);
 
-    // Drop on zone: app.js may set files without reliable change event
     var drop = $("dropzone");
     if (drop) {
-      ["drop", "change", "input"].forEach(function (ev) {
-        drop.addEventListener(
-          ev,
-          function () {
-            setTimeout(triggerFromInput, 50);
-            setTimeout(triggerFromInput, 300);
-            setTimeout(triggerFromInput, 800);
-          },
-          true
-        );
-      });
-    }
-
-    // Before convert: ensure crosshair is prepared
-    var form = $("porter-form");
-    if (form) {
-      form.addEventListener(
-        "submit",
-        function (e) {
-          installZipHook();
-          var f = currentPackFile();
-          if (!f) return;
-          if (pendingCss) return; // already ready; let convert run
-          e.preventDefault();
-          e.stopPropagation();
-          setStatus("Preparing crosshair before convert…");
-          prepareCrosshairFromJavaZip(f).then(function () {
-            // re-submit without our blocker
-            form.removeEventListener("submit", arguments.callee, true);
-            if (typeof form.requestSubmit === "function") form.requestSubmit();
-            else {
-              var btn = $("convert-btn");
-              if (btn) btn.click();
-            }
-          });
+      drop.addEventListener(
+        "drop",
+        function () {
+          setTimeout(triggerFromInput, 100);
+          setTimeout(triggerFromInput, 400);
         },
         true
       );
     }
 
-    // Poll briefly after load in case file already selected
-    var polls = 0;
-    var t = setInterval(function () {
-      polls++;
-      installZipHook();
-      var f = currentPackFile();
-      if (f) {
-        triggerFromInput();
-        clearInterval(t);
-      }
-      if (polls > 20) clearInterval(t);
-    }, 250);
+    // Do NOT preventDefault on convert — only kick off crosshair in background
+    var form = $("porter-form");
+    if (form) {
+      form.addEventListener(
+        "submit",
+        function () {
+          installZipHook();
+          var f = currentPackFile();
+          if (f && !pendingCss && !busy) prepareCrosshairFromJavaZip(f);
+        },
+        true
+      );
+    }
+
+    var btn = $("convert-btn");
+    if (btn) {
+      btn.addEventListener("click", function () {
+        installZipHook();
+        var f = currentPackFile();
+        if (f && !pendingCss && !busy) prepareCrosshairFromJavaZip(f);
+      });
+    }
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
