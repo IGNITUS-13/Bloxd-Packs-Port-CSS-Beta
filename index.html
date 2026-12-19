@@ -14,7 +14,7 @@
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/model-scale.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/texture-rules.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/gauntlets.js" defer></script>
-<script src="crosshair-port.js?v=5" defer></script>
+<script src="crosshair-port.js?v=6" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@d663962/app.js" defer></script>
 </head>
 <body>
@@ -32,7 +32,7 @@
   <section class="hero">
     <p class="eyebrow">CSS / GUI EXPERIMENT</p>
     <h1>CSS Beta.<br><span>Crosshair from Java pack.</span></h1>
-    <p class="intro">If the pack only has <code>icons.png</code>, the crosshair is the <b>top-left 16×16</b> cell (scales on HD). That crop is uploaded and put into <code>Crosshair.css</code>.</p>
+    <p class="intro">Scans <code>icons.png</code> for a sparse cross-shaped cell (skips solid colored slots). Uploads that crop into <code>Crosshair.css</code>.</p>
   </section>
   <section class="panel">
     <form id="porter-form">
@@ -81,7 +81,7 @@
     </form>
     <div class="panel" style="margin-top:1rem;border:1px solid #333;padding:1rem;border-radius:8px;">
       <p class="eyebrow">CROSSHAIR (FROM icons.png)</p>
-      <p class="note">Classic packs store the crosshair in the top-left of <code>textures/gui/icons.png</code>. The page crops that cell automatically.</p>
+      <p class="note">Picks the most cross-like 16×16 cell in the top of <code>icons.png</code> (ignores solid purple/pink slots).</p>
       <div id="css-crosshair-status" class="status">Waiting for a Java pack…</div>
       <p style="margin-top:0.5rem">
         <a id="css-crosshair-link" href="#" target="_blank" rel="noopener" hidden></a>
