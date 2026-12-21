@@ -1,8 +1,13 @@
 /**
  * CSS Beta — crosshair from Java pack.
- * Vanilla icons.png: crosshair is ALWAYS the top-left cell (0,0) scaled 16/256.
- * Only search other cells if (0,0) is empty or a solid block.
- * Explicitly reject ping/connection bar sprites (green vertical bars).
+ *
+ * Minecraft Java mapping for icons.png (InGameHud / Gui):
+ *   atlas base = 256×256
+ *   crosshair UV = (0, 0) size 16×16
+ *   HD packs: scale = width/256, cell = 16*scale
+ *
+ * After crop we keep only near-white pixels (vanilla crosshair is white),
+ * so colored “slot” blocks in the same cell are dropped.
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
@@ -11,6 +16,10 @@
   var pendingUrl = null;
   var lastKey = "";
   var busy = false;
+
+  // Same thresholds as typical “white” crosshair in resource packs
+  var WHITE_MIN = 200; // R,G,B each must be >= this
+  var WHITE_ALPHA = 30;
 
   function $(id) {
     return document.getElementById(id);
@@ -103,51 +112,36 @@
     });
   }
 
-  function analyzeCell(data, size) {
-    var opaque = 0;
-    var sumR = 0,
-      sumG = 0,
-      sumB = 0;
-    var colCounts = new Array(size);
-    for (var i = 0; i < size; i++) colCounts[i] = 0;
-    for (var y = 0; y < size; y++) {
-      for (var x = 0; x < size; x++) {
-        var idx = (y * size + x) * 4;
-        var a = data[idx + 3];
-        if (a < 30) continue;
-        opaque++;
-        sumR += data[idx];
-        sumG += data[idx + 1];
-        sumB += data[idx + 2];
-        colCounts[x]++;
+  function isWhitePixel(r, g, b, a) {
+    if (a < WHITE_ALPHA) return false;
+    return r >= WHITE_MIN && g >= WHITE_MIN && b >= WHITE_MIN;
+  }
+
+  /** Keep only white pixels; everything else becomes transparent */
+  function filterWhiteOnly(imageData) {
+    var d = imageData.data;
+    var kept = 0;
+    for (var i = 0; i < d.length; i += 4) {
+      if (isWhitePixel(d[i], d[i + 1], d[i + 2], d[i + 3])) {
+        kept++;
+        // force pure white for clean crosshair
+        d[i] = 255;
+        d[i + 1] = 255;
+        d[i + 2] = 255;
+      } else {
+        d[i] = 0;
+        d[i + 1] = 0;
+        d[i + 2] = 0;
+        d[i + 3] = 0;
       }
     }
-    var fill = opaque / (size * size);
-    var avgR = opaque ? sumR / opaque : 0;
-    var avgG = opaque ? sumG / opaque : 0;
-    var avgB = opaque ? sumB / opaque : 0;
-    // vertical bars (ping): several columns with similar height, sparse rows
-    var activeCols = 0;
-    for (var c = 0; c < size; c++) if (colCounts[c] >= size * 0.35) activeCols++;
-    var looksLikeBars = activeCols >= 3 && fill > 0.08 && fill < 0.45;
-    // strong green (vanilla ping is lime)
-    var greenDominant = avgG > avgR + 30 && avgG > avgB + 20 && avgG > 120;
-    return {
-      opaque: opaque,
-      fill: fill,
-      avgR: avgR,
-      avgG: avgG,
-      avgB: avgB,
-      looksLikeBars: looksLikeBars,
-      greenDominant: greenDominant,
-      empty: opaque < 3,
-      solid: fill > 0.55,
-    };
+    return kept;
   }
 
   /**
-   * Always try (0,0) first — that is the vanilla crosshair cell.
-   * Only move if empty/solid/ping-like.
+   * MC Java: crosshair = icons.png region (0,0)–(16,16) in 256-space.
+   * Then keep only white pixels (as user requested).
+   * If (0,0) has no white, scan top of atlas for a white sparse cell.
    */
   async function cropCrosshairFromIcons(blob) {
     var img = await loadImageFromBlob(blob);
@@ -156,70 +150,66 @@
     var size = Math.max(1, Math.round(16 * scale));
     size = Math.min(size, img.width, img.height);
 
-    var canvas = document.createElement("canvas");
-    var ctx = canvas.getContext("2d");
-    canvas.width = img.width;
-    canvas.height = img.height;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(img, 0, 0);
+    var full = document.createElement("canvas");
+    full.width = img.width;
+    full.height = img.height;
+    var fctx = full.getContext("2d");
+    fctx.imageSmoothingEnabled = false;
+    fctx.drawImage(img, 0, 0);
 
-    function cellAt(x, y) {
-      return analyzeCell(ctx.getImageData(x, y, size, size).data, size);
+    function extractWhiteCell(sx, sy) {
+      var out = document.createElement("canvas");
+      out.width = size;
+      out.height = size;
+      var octx = out.getContext("2d");
+      octx.imageSmoothingEnabled = false;
+      octx.clearRect(0, 0, size, size);
+      octx.drawImage(img, sx, sy, size, size, 0, 0, size, size);
+      var id = octx.getImageData(0, 0, size, size);
+      var kept = filterWhiteOnly(id);
+      octx.putImageData(id, 0, 0);
+      return { canvas: out, kept: kept, x: sx, y: sy };
     }
 
-    var x0 = 0;
-    var y0 = 0;
-    var a0 = cellAt(0, 0);
-    var useX = 0;
-    var useY = 0;
-    var reason = "vanilla (0,0)";
+    // 1) Vanilla UV (0,0)
+    var primary = extractWhiteCell(0, 0);
+    var chosen = primary;
+    var reason = "MC Java UV (0,0)";
 
-    if (a0.empty || a0.solid || a0.looksLikeBars || a0.greenDominant) {
-      // search top strip for a sparse non-green non-bar cell
+    // 2) If no white at (0,0), find another white sparse cell in top-left area
+    if (primary.kept < 3) {
       var best = null;
-      var maxY = Math.min(img.height, Math.round(48 * scale));
-      var maxX = Math.min(img.width, Math.round(48 * scale));
+      var maxY = Math.min(img.height, Math.round(64 * scale));
+      var maxX = Math.min(img.width, Math.round(64 * scale));
       for (var y = 0; y + size <= maxY; y += size) {
         for (var x = 0; x + size <= maxX; x += size) {
           if (x === 0 && y === 0) continue;
-          var a = cellAt(x, y);
-          if (a.empty || a.solid || a.looksLikeBars || a.greenDominant) continue;
-          // prefer white/light sparse
-          var light = (a.avgR + a.avgG + a.avgB) / 3;
-          var sc = 0;
-          if (a.fill >= 0.03 && a.fill <= 0.3) sc += 3;
-          if (light > 160) sc += 2;
-          if (x < size * 2 && y < size * 2) sc += 1;
-          if (!best || sc > best.sc) best = { sc: sc, x: x, y: y, a: a };
+          var cell = extractWhiteCell(x, y);
+          if (cell.kept < 3) continue;
+          // prefer modest count (cross, not a filled square of white)
+          var fill = cell.kept / (size * size);
+          if (fill > 0.5) continue;
+          var sc = cell.kept;
+          if (fill < 0.25) sc += 20;
+          if (!best || sc > best.sc) best = { sc: sc, cell: cell };
         }
       }
       if (best) {
-        useX = best.x;
-        useY = best.y;
-        reason = "fallback (" + useX + "," + useY + ")";
-      } else {
-        // last resort: still use (0,0) even if imperfect
-        useX = 0;
-        useY = 0;
-        reason = "forced (0,0)";
+        chosen = best.cell;
+        reason = "white cell (" + chosen.x + "," + chosen.y + ")";
       }
     }
 
-    var out = document.createElement("canvas");
-    out.width = size;
-    out.height = size;
-    var octx = out.getContext("2d");
-    octx.imageSmoothingEnabled = false;
-    octx.clearRect(0, 0, size, size);
-    octx.drawImage(img, useX, useY, size, size, 0, 0, size, size);
+    if (chosen.kept < 3) {
+      throw new Error("No white crosshair pixels in icons.png (MC UV 0,0)");
+    }
 
     setStatus(
-      "Cropping icons.png " + reason + " size " + size +
-        " fill=" + a0.fill.toFixed(2)
+      "icons.png " + reason + " · " + chosen.kept + " white px · size " + size
     );
 
     return new Promise(function (resolve, reject) {
-      out.toBlob(function (b) {
+      chosen.canvas.toBlob(function (b) {
         if (!b) reject(new Error("canvas toBlob failed"));
         else resolve(b);
       }, "image/png");
@@ -247,7 +237,7 @@
 
   function buildCrosshairCss(imageUrl) {
     return [
-      "/* Auto-ported crosshair from Java pack */",
+      "/* Auto-ported crosshair — MC Java icons.png UV (0,0) white only */",
       ".CrossHair, .crosshair, .Crosshair, #crosshair, .hud-crosshair {",
       '  background-image: url("' + imageUrl + '") !important;',
       "  background-size: contain !important;",
@@ -261,8 +251,10 @@
 
   async function processZip(zip, label) {
     var key = label || "zip";
-    if (busy && key === lastKey) return;
+    if (busy) return;
     busy = true;
+    pendingCss = null;
+    pendingUrl = null;
     setStatus("Looking for crosshair in " + key + "…");
     try {
       var entryName = findCrosshairEntry(zip);
@@ -275,7 +267,7 @@
       } else {
         var iconsName = findIconsEntry(zip);
         if (iconsName) {
-          setStatus("Cropping crosshair from icons.png…");
+          setStatus("MC Java map: crop icons.png (0,0), white pixels only…");
           var iconsBlob = await zip.files[iconsName].async("blob");
           iconsBlob = new Blob([iconsBlob], { type: "image/png" });
           blob = await cropCrosshairFromIcons(iconsBlob);
@@ -284,8 +276,6 @@
 
       if (!blob) {
         setStatus("No crosshair.png or icons.png — convert still works.");
-        pendingCss = null;
-        pendingUrl = null;
         lastKey = key;
         busy = false;
         return;
