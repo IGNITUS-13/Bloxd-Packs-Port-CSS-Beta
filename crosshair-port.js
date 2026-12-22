@@ -1,7 +1,7 @@
 /**
  * CSS Beta — crosshair from Java pack.
- * Crop icons.png top-left 16×16, keep ONLY bright (white/light) pixels.
- * Black and any other dark pixels become fully transparent — never turned white.
+ * Crop icons.png top-left 16×16, keep only bright pixels, upload, write Crosshair.css
+ * with the exact Bloxd selector/template the user provided.
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
@@ -10,7 +10,6 @@
   var pendingUrl = null;
   var busy = false;
 
-  // Pixel is "crosshair ink" if bright enough
   var BRIGHT = 160;
 
   function $(id) {
@@ -109,10 +108,6 @@
     });
   }
 
-  /**
-   * Keep only bright pixels (the white crosshair).
-   * Everything else → alpha 0 (transparent). Never paint black as white.
-   */
   function keepOnlyBright(imageData) {
     var d = imageData.data;
     var kept = 0;
@@ -123,11 +118,9 @@
         a = d[i + 3];
       var bright = a >= 20 && r >= BRIGHT && g >= BRIGHT && b >= BRIGHT;
       if (bright) {
-        // keep original color (usually white), full alpha
         d[i + 3] = 255;
         kept++;
       } else {
-        // fully transparent — do not turn into white
         d[i] = 0;
         d[i + 1] = 0;
         d[i + 2] = 0;
@@ -161,13 +154,10 @@
     );
 
     return new Promise(function (resolve, reject) {
-      out.toBlob(
-        function (b) {
-          if (!b) reject(new Error("canvas toBlob failed"));
-          else resolve(b);
-        },
-        "image/png"
-      );
+      out.toBlob(function (b) {
+        if (!b) reject(new Error("canvas toBlob failed"));
+        else resolve(b);
+      }, "image/png");
     });
   }
 
@@ -190,16 +180,20 @@
     return json.url;
   }
 
+  /** Exact template from user — only the url() changes */
   function buildCrosshairCss(imageUrl) {
     return [
-      "/* Crosshair: white pixels only, transparent background */",
-      ".CrossHair, .crosshair, .Crosshair, #crosshair, .hud-crosshair {",
-      '  background-image: url("' + imageUrl + '") !important;',
-      "  background-size: contain !important;",
-      "  background-repeat: no-repeat !important;",
-      "  background-position: center !important;",
-      "  image-rendering: pixelated !important;",
-      "  background-color: transparent !important;",
+      ".Crosshair {",
+      "    align-items: center !important;",
+      '    background-image: url("' + imageUrl + '") !important;',
+      "    font-size: 1.3rem !important;",
+      "    background-size: cover !important;",
+      "    background-position: center !important;",
+      "    background-repeat: no-repeat !important;",
+      "    image-rendering: pixelated !important;",
+      "    color: #00000000 !important;",
+      "    text-shadow: none !important;",
+      "    translate: -50% -40% !important;",
       "}",
       "",
     ].join("\n");
@@ -260,8 +254,9 @@
         JSZip.prototype.generateAsync = function (options) {
           try {
             if (pendingCss) {
-              this.file("css/Crosshair.css", pendingCss);
+              // Exact filename for Bloxd
               this.file("Crosshair.css", pendingCss);
+              this.file("css/Crosshair.css", pendingCss);
             }
           } catch (_) {}
           return origGen.apply(this, arguments);
