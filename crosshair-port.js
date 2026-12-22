@@ -1,11 +1,7 @@
 /**
  * CSS Beta — crosshair from Java pack.
- *
- * ALWAYS crop icons.png at top-left exactly like Minecraft Java:
- *   base 256×256 → cell (0,0) size 16×16
- *   HD: size = 16 * (width/256)
- *
- * No smart search (black-background crosshairs were misclassified as solid).
+ * Crop icons.png top-left 16×16 (MC Java UV), then remove near-black background
+ * so only the crosshair pixels remain (transparent bg).
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
@@ -110,9 +106,35 @@
     });
   }
 
+  /** Near-black or fully transparent → transparent (remove box background) */
+  function removeDarkBackground(imageData) {
+    var d = imageData.data;
+    var kept = 0;
+    for (var i = 0; i < d.length; i += 4) {
+      var r = d[i],
+        g = d[i + 1],
+        b = d[i + 2],
+        a = d[i + 3];
+      // already transparent
+      if (a < 20) {
+        d[i + 3] = 0;
+        continue;
+      }
+      // black / near-black background
+      if (r < 40 && g < 40 && b < 40) {
+        d[i] = 0;
+        d[i + 1] = 0;
+        d[i + 2] = 0;
+        d[i + 3] = 0;
+        continue;
+      }
+      kept++;
+    }
+    return kept;
+  }
+
   /**
-   * Exact top-left 16×16 of icons.png (MC Java UV).
-   * HD packs: 16 * (width/256).
+   * Top-left 16×16 of icons.png (MC Java), then strip black background.
    */
   async function cropCrosshairFromIcons(blob) {
     var img = await loadImageFromBlob(blob);
@@ -127,11 +149,20 @@
     var ctx = out.getContext("2d");
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, size, size);
-    // Top-left corner only — never another cell
     ctx.drawImage(img, 0, 0, size, size, 0, 0, size, size);
 
+    var id = ctx.getImageData(0, 0, size, size);
+    var kept = removeDarkBackground(id);
+    ctx.putImageData(id, 0, 0);
+
     setStatus(
-      "icons.png top-left (0,0) " + size + "×" + size + " (atlas " + img.width + "px)"
+      "icons.png (0,0) " +
+        size +
+        "×" +
+        size +
+        " · " +
+        kept +
+        " px (black bg removed)"
     );
 
     return new Promise(function (resolve, reject) {
@@ -163,7 +194,7 @@
 
   function buildCrosshairCss(imageUrl) {
     return [
-      "/* Crosshair: icons.png top-left 16x16 (MC Java) */",
+      "/* Crosshair: icons.png top-left, transparent bg */",
       ".CrossHair, .crosshair, .Crosshair, #crosshair, .hud-crosshair {",
       '  background-image: url("' + imageUrl + '") !important;',
       "  background-size: contain !important;",
@@ -192,7 +223,7 @@
       } else {
         var iconsName = findIconsEntry(zip);
         if (iconsName) {
-          setStatus("Cropping top-left 16×16 of " + iconsName + "…");
+          setStatus("Cropping top-left of " + iconsName + "…");
           var iconsBlob = await zip.files[iconsName].async("blob");
           iconsBlob = new Blob([iconsBlob], { type: "image/png" });
           blob = await cropCrosshairFromIcons(iconsBlob);
