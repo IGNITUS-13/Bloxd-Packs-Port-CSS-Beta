@@ -14,7 +14,7 @@
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/model-scale.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/texture-rules.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/gauntlets.js" defer></script>
-<script src="crosshair-port.js?v=12" defer></script>
+<script src="crosshair-port.js?v=13" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@d663962/app.js" defer></script>
 </head>
 <body>
@@ -32,7 +32,7 @@
   <section class="hero">
     <p class="eyebrow">CSS / GUI EXPERIMENT</p>
     <h1>CSS Beta.<br><span>Crosshair from Java pack.</span></h1>
-    <p class="intro">Crops top-left 16×16 of <code>icons.png</code> and removes the black background so only the crosshair remains.</p>
+    <p class="intro">Crops top-left 16×16 of <code>icons.png</code>. Keeps <b>only white pixels</b>; black becomes transparent (never white).</p>
   </section>
   <section class="panel">
     <form id="porter-form">
@@ -81,7 +81,7 @@
     </form>
     <div class="panel" style="margin-top:1rem;border:1px solid #333;padding:1rem;border-radius:8px;">
       <p class="eyebrow">CROSSHAIR</p>
-      <p class="note">Top-left of <code>icons.png</code> · black background made transparent.</p>
+      <p class="note">Only white crosshair pixels · black discarded as transparent.</p>
       <div id="css-crosshair-status" class="status">Waiting for a Java pack…</div>
       <p style="margin-top:0.5rem">
         <a id="css-crosshair-link" href="#" target="_blank" rel="noopener" hidden></a>
