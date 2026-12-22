@@ -1,7 +1,7 @@
 /**
  * CSS Beta — crosshair from Java pack.
- * Crop icons.png top-left 16×16 (MC Java UV), then remove near-black background
- * so only the crosshair pixels remain (transparent bg).
+ * Crop icons.png top-left 16×16, keep ONLY bright (white/light) pixels.
+ * Black and any other dark pixels become fully transparent — never turned white.
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
@@ -9,6 +9,9 @@
   var pendingCss = null;
   var pendingUrl = null;
   var busy = false;
+
+  // Pixel is "crosshair ink" if bright enough
+  var BRIGHT = 160;
 
   function $(id) {
     return document.getElementById(id);
@@ -106,8 +109,11 @@
     });
   }
 
-  /** Near-black or fully transparent → transparent (remove box background) */
-  function removeDarkBackground(imageData) {
+  /**
+   * Keep only bright pixels (the white crosshair).
+   * Everything else → alpha 0 (transparent). Never paint black as white.
+   */
+  function keepOnlyBright(imageData) {
     var d = imageData.data;
     var kept = 0;
     for (var i = 0; i < d.length; i += 4) {
@@ -115,27 +121,22 @@
         g = d[i + 1],
         b = d[i + 2],
         a = d[i + 3];
-      // already transparent
-      if (a < 20) {
-        d[i + 3] = 0;
-        continue;
-      }
-      // black / near-black background
-      if (r < 40 && g < 40 && b < 40) {
+      var bright = a >= 20 && r >= BRIGHT && g >= BRIGHT && b >= BRIGHT;
+      if (bright) {
+        // keep original color (usually white), full alpha
+        d[i + 3] = 255;
+        kept++;
+      } else {
+        // fully transparent — do not turn into white
         d[i] = 0;
         d[i + 1] = 0;
         d[i + 2] = 0;
         d[i + 3] = 0;
-        continue;
       }
-      kept++;
     }
     return kept;
   }
 
-  /**
-   * Top-left 16×16 of icons.png (MC Java), then strip black background.
-   */
   async function cropCrosshairFromIcons(blob) {
     var img = await loadImageFromBlob(blob);
     var scale = img.width / 256;
@@ -146,30 +147,27 @@
     var out = document.createElement("canvas");
     out.width = size;
     out.height = size;
-    var ctx = out.getContext("2d");
+    var ctx = out.getContext("2d", { alpha: true });
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, size, size);
     ctx.drawImage(img, 0, 0, size, size, 0, 0, size, size);
 
     var id = ctx.getImageData(0, 0, size, size);
-    var kept = removeDarkBackground(id);
+    var kept = keepOnlyBright(id);
     ctx.putImageData(id, 0, 0);
 
     setStatus(
-      "icons.png (0,0) " +
-        size +
-        "×" +
-        size +
-        " · " +
-        kept +
-        " px (black bg removed)"
+      "icons.png (0,0) " + size + "×" + size + " · " + kept + " white px only"
     );
 
     return new Promise(function (resolve, reject) {
-      out.toBlob(function (b) {
-        if (!b) reject(new Error("canvas toBlob failed"));
-        else resolve(b);
-      }, "image/png");
+      out.toBlob(
+        function (b) {
+          if (!b) reject(new Error("canvas toBlob failed"));
+          else resolve(b);
+        },
+        "image/png"
+      );
     });
   }
 
@@ -194,13 +192,14 @@
 
   function buildCrosshairCss(imageUrl) {
     return [
-      "/* Crosshair: icons.png top-left, transparent bg */",
+      "/* Crosshair: white pixels only, transparent background */",
       ".CrossHair, .crosshair, .Crosshair, #crosshair, .hud-crosshair {",
       '  background-image: url("' + imageUrl + '") !important;',
       "  background-size: contain !important;",
       "  background-repeat: no-repeat !important;",
       "  background-position: center !important;",
       "  image-rendering: pixelated !important;",
+      "  background-color: transparent !important;",
       "}",
       "",
     ].join("\n");
