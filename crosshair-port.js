@@ -1,7 +1,7 @@
 /**
  * CSS Beta — crosshair from Java pack.
- * Crop icons.png top-left 16×16, keep only bright pixels, upload, write Crosshair.css
- * with the exact Bloxd selector/template the user provided.
+ * Crop icons.png top-left 16×16, keep only bright pixels, upload,
+ * write ONLY css/Crosshair.css (never root Crosshair.css).
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
@@ -180,14 +180,16 @@
     return json.url;
   }
 
-  /** Exact template from user — only the url() changes */
+  /** User template — larger size (font-size 2rem) */
   function buildCrosshairCss(imageUrl) {
     return [
       ".Crosshair {",
       "    align-items: center !important;",
       '    background-image: url("' + imageUrl + '") !important;',
-      "    font-size: 1.3rem !important;",
-      "    background-size: cover !important;",
+      "    font-size: 2rem !important;",
+      "    width: 2rem !important;",
+      "    height: 2rem !important;",
+      "    background-size: contain !important;",
       "    background-position: center !important;",
       "    background-repeat: no-repeat !important;",
       "    image-rendering: pixelated !important;",
@@ -254,8 +256,7 @@
         JSZip.prototype.generateAsync = function (options) {
           try {
             if (pendingCss) {
-              // Exact filename for Bloxd
-              this.file("Crosshair.css", pendingCss);
+              // ONLY inside css/ — never at zip root
               this.file("css/Crosshair.css", pendingCss);
             }
           } catch (_) {}
