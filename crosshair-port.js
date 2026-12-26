@@ -1,7 +1,7 @@
 /**
  * CSS Beta — crosshair from Java pack.
- * Crop icons.png top-left 16×16, keep only bright pixels, upload,
- * write ONLY css/Crosshair.css (never root Crosshair.css).
+ * Crop icons.png top-left 16×16 exactly (MC Java UV), RGBA intact — no pixel filter.
+ * Write ONLY css/Crosshair.css via shared __bloxdCssFiles registry.
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
@@ -9,8 +9,6 @@
   var pendingCss = null;
   var pendingUrl = null;
   var busy = false;
-
-  var BRIGHT = 160;
 
   function $(id) {
     return document.getElementById(id);
@@ -108,28 +106,10 @@
     });
   }
 
-  function keepOnlyBright(imageData) {
-    var d = imageData.data;
-    var kept = 0;
-    for (var i = 0; i < d.length; i += 4) {
-      var r = d[i],
-        g = d[i + 1],
-        b = d[i + 2],
-        a = d[i + 3];
-      var bright = a >= 20 && r >= BRIGHT && g >= BRIGHT && b >= BRIGHT;
-      if (bright) {
-        d[i + 3] = 255;
-        kept++;
-      } else {
-        d[i] = 0;
-        d[i + 1] = 0;
-        d[i + 2] = 0;
-        d[i + 3] = 0;
-      }
-    }
-    return kept;
-  }
-
+  /**
+   * Exact top-left 16×16 of icons.png — full RGBA, no filtering.
+   * HD: size = 16 * (width/256). Nearest-neighbor only.
+   */
   async function cropCrosshairFromIcons(blob) {
     var img = await loadImageFromBlob(blob);
     var scale = img.width / 256;
@@ -145,13 +125,7 @@
     ctx.clearRect(0, 0, size, size);
     ctx.drawImage(img, 0, 0, size, size, 0, 0, size, size);
 
-    var id = ctx.getImageData(0, 0, size, size);
-    var kept = keepOnlyBright(id);
-    ctx.putImageData(id, 0, 0);
-
-    setStatus(
-      "icons.png (0,0) " + size + "×" + size + " · " + kept + " white px only"
-    );
+    setStatus("icons.png (0,0) " + size + "×" + size + " · full pixels");
 
     return new Promise(function (resolve, reject) {
       out.toBlob(function (b) {
@@ -180,7 +154,6 @@
     return json.url;
   }
 
-  /** User template — larger size (font-size 2rem) */
   function buildCrosshairCss(imageUrl) {
     return [
       ".Crosshair {",
@@ -235,6 +208,8 @@
       var url = await uploadBlob(blob, "crosshair.png");
       pendingUrl = url;
       pendingCss = buildCrosshairCss(url);
+      window.__bloxdCssFiles = window.__bloxdCssFiles || {};
+      window.__bloxdCssFiles["css/Crosshair.css"] = pendingCss;
       setStatus("Crosshair ready: " + url);
       showPreview(url);
     } catch (e) {
@@ -250,20 +225,37 @@
   function installZipHook() {
     if (!window.JSZip) return;
 
-    if (JSZip.prototype && !JSZip.prototype.__crosshairGenHooked) {
+    window.__bloxdCssFiles = window.__bloxdCssFiles || {};
+
+    if (JSZip.prototype && !JSZip.prototype.__bloxdCssGenHooked) {
       var origGen = JSZip.prototype.generateAsync;
       if (typeof origGen === "function") {
         JSZip.prototype.generateAsync = function (options) {
           try {
-            if (pendingCss) {
-              // ONLY inside css/ — never at zip root
-              this.file("css/Crosshair.css", pendingCss);
+            var files = window.__bloxdCssFiles || {};
+            var keys = Object.keys(files);
+            for (var i = 0; i < keys.length; i++) {
+              if (files[keys[i]]) this.file(keys[i], files[keys[i]]);
             }
           } catch (_) {}
           return origGen.apply(this, arguments);
         };
-        JSZip.prototype.__crosshairGenHooked = true;
+        JSZip.prototype.__bloxdCssGenHooked = true;
       }
+    }
+
+    if (JSZip.prototype && !JSZip.prototype.__crosshairGenSync) {
+      var prev = JSZip.prototype.generateAsync;
+      JSZip.prototype.generateAsync = function (options) {
+        try {
+          if (pendingCss) {
+            window.__bloxdCssFiles = window.__bloxdCssFiles || {};
+            window.__bloxdCssFiles["css/Crosshair.css"] = pendingCss;
+          }
+        } catch (_) {}
+        return prev.apply(this, arguments);
+      };
+      JSZip.prototype.__crosshairGenSync = true;
     }
 
     if (!JSZip.__crosshairLoadHooked) {
