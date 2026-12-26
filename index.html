@@ -14,7 +14,8 @@
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/model-scale.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/texture-rules.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/gauntlets.js" defer></script>
-<script src="crosshair-port.js?v=15" defer></script>
+<script src="crosshair-port.js?v=16" defer></script>
+<script src="hotbar-port.js?v=1" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@d663962/app.js" defer></script>
 </head>
 <body>
@@ -31,8 +32,8 @@
 <main>
   <section class="hero">
     <p class="eyebrow">CSS / GUI EXPERIMENT</p>
-    <h1>CSS Beta.<br><span>Crosshair from Java pack.</span></h1>
-    <p class="intro">Writes only <code>css/Crosshair.css</code> with a slightly larger crosshair.</p>
+    <h1>CSS Beta.<br><span>Crosshair + Hotbar from Java pack.</span></h1>
+    <p class="intro">Extracts crosshair from <code>icons.png</code> and hotbar from <code>widgets.png</code> (9→10 slots). Writes <code>css/Crosshair.css</code> and <code>css/Hotbar.css</code>.</p>
   </section>
   <section class="panel">
     <form id="porter-form">
@@ -79,15 +80,27 @@
       <input id="include-css" type="checkbox" style="display:none" tabindex="-1" aria-hidden="true">
       <button class="primary" id="convert-btn" type="submit">Convert pack <span>↗</span></button>
     </form>
+
     <div class="panel" style="margin-top:1rem;border:1px solid #333;padding:1rem;border-radius:8px;">
       <p class="eyebrow">CROSSHAIR</p>
-      <p class="note">Output: <code>css/Crosshair.css</code> only · size ~2rem.</p>
+      <p class="note">Top-left 16×16 of <code>icons.png</code> · full pixels · <code>css/Crosshair.css</code></p>
       <div id="css-crosshair-status" class="status">Waiting for a Java pack…</div>
       <p style="margin-top:0.5rem">
         <a id="css-crosshair-link" href="#" target="_blank" rel="noopener" hidden></a>
       </p>
       <img id="css-crosshair-preview" alt="Crosshair preview" hidden style="image-rendering:pixelated;width:48px;height:48px;background:#222;border-radius:6px;margin-top:0.5rem;">
     </div>
+
+    <div class="panel" style="margin-top:1rem;border:1px solid #333;padding:1rem;border-radius:8px;">
+      <p class="eyebrow">HOTBAR</p>
+      <p class="note">From <code>widgets.png</code> · auto detect continuous vs separated · 9→10 slots · <code>css/Hotbar.css</code></p>
+      <div id="css-hotbar-status" class="status">Waiting for a Java pack…</div>
+      <div style="display:flex;gap:0.75rem;align-items:center;margin-top:0.5rem;flex-wrap:wrap;">
+        <img id="css-hotbar-preview" alt="Hotbar preview" hidden style="image-rendering:pixelated;max-height:48px;background:#222;border-radius:6px;">
+        <img id="css-hotbar-selected-preview" alt="Selected preview" hidden style="image-rendering:pixelated;width:48px;height:48px;background:#222;border-radius:6px;">
+      </div>
+    </div>
+
     <div id="status" class="status" role="status" aria-live="polite">Choose a ZIP to start.</div>
     <div id="results" class="results" hidden>
       <div class="result-top">
