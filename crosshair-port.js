@@ -1,7 +1,7 @@
 /**
  * CSS Beta — crosshair from Java pack.
- * Crop icons.png top-left 16×16 exactly (MC Java UV), RGBA intact — no pixel filter.
- * Write ONLY css/Crosshair.css via shared __bloxdCssFiles registry.
+ * Crop icons.png top-left 16×16, keep ONLY bright/white pixels,
+ * black and dark pixels → fully transparent (no black box).
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
@@ -9,6 +9,9 @@
   var pendingCss = null;
   var pendingUrl = null;
   var busy = false;
+
+  // Pixels at or above this luminance count as crosshair ink
+  var BRIGHT = 140;
 
   function $(id) {
     return document.getElementById(id);
@@ -107,8 +110,47 @@
   }
 
   /**
-   * Exact top-left 16×16 of icons.png — full RGBA, no filtering.
-   * HD: size = 16 * (width/256). Nearest-neighbor only.
+   * Keep only bright/white pixels. Everything else → fully transparent.
+   * Never paints black as white.
+   */
+  function keepOnlyWhite(imageData) {
+    var d = imageData.data;
+    var kept = 0;
+    for (var i = 0; i < d.length; i += 4) {
+      var r = d[i],
+        g = d[i + 1],
+        b = d[i + 2],
+        a = d[i + 3];
+      // luminance-ish; require alpha and brightness
+      var lum = (r + g + b) / 3;
+      if (a >= 20 && lum >= BRIGHT) {
+        // force pure white crosshair for clean look, full alpha
+        d[i] = 255;
+        d[i + 1] = 255;
+        d[i + 2] = 255;
+        d[i + 3] = 255;
+        kept++;
+      } else {
+        d[i] = 0;
+        d[i + 1] = 0;
+        d[i + 2] = 0;
+        d[i + 3] = 0;
+      }
+    }
+    return kept;
+  }
+
+  function canvasToPngBlob(canvas) {
+    return new Promise(function (resolve, reject) {
+      canvas.toBlob(function (b) {
+        if (!b) reject(new Error("canvas toBlob failed"));
+        else resolve(b);
+      }, "image/png");
+    });
+  }
+
+  /**
+   * Top-left 16×16 crop + white-only mask.
    */
   async function cropCrosshairFromIcons(blob) {
     var img = await loadImageFromBlob(blob);
@@ -125,14 +167,31 @@
     ctx.clearRect(0, 0, size, size);
     ctx.drawImage(img, 0, 0, size, size, 0, 0, size, size);
 
-    setStatus("icons.png (0,0) " + size + "×" + size + " · full pixels");
+    var id = ctx.getImageData(0, 0, size, size);
+    var kept = keepOnlyWhite(id);
+    ctx.putImageData(id, 0, 0);
 
-    return new Promise(function (resolve, reject) {
-      out.toBlob(function (b) {
-        if (!b) reject(new Error("canvas toBlob failed"));
-        else resolve(b);
-      }, "image/png");
-    });
+    setStatus(
+      "icons.png (0,0) " + size + "×" + size + " · " + kept + " white px"
+    );
+
+    return canvasToPngBlob(out);
+  }
+
+  /** Same white-only pass for a standalone crosshair.png */
+  async function stripBlackFromBlob(blob) {
+    var img = await loadImageFromBlob(blob);
+    var out = document.createElement("canvas");
+    out.width = img.width;
+    out.height = img.height;
+    var ctx = out.getContext("2d", { alpha: true });
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, out.width, out.height);
+    ctx.drawImage(img, 0, 0);
+    var id = ctx.getImageData(0, 0, out.width, out.height);
+    keepOnlyWhite(id);
+    ctx.putImageData(id, 0, 0);
+    return canvasToPngBlob(out);
   }
 
   async function uploadBlob(blob, filename) {
@@ -185,9 +244,10 @@
       var blob = null;
 
       if (entryName) {
-        setStatus("Found " + entryName + " — uploading…");
+        setStatus("Found " + entryName + " — stripping black…");
         blob = await zip.files[entryName].async("blob");
         blob = new Blob([blob], { type: "image/png" });
+        blob = await stripBlackFromBlob(blob);
       } else {
         var iconsName = findIconsEntry(zip);
         if (iconsName) {
