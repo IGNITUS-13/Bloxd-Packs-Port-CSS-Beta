@@ -1,23 +1,20 @@
 /**
  * CSS Beta — splash potions (Java → Bloxd)
  *
- * Input (assets/minecraft/textures/item/):
+ * Input:
  *   - potion_overlay.png  (grayscale liquid mask)
- *   - splash_potion.png   (empty splash bottle / glass)
+ *   - splash_potion.png   (bottle / glass)
  *
- * Process per effect (Nearest-Neighbor, RGBA intact):
- *   1. Multiply-tint overlay with effect HEX:
- *        R_out = (R_img * R_hex) / 255  (same for G,B; Alpha unchanged)
- *   2. Draw tinted overlay, then splash_potion.png on top (glass over liquid)
- *   3. Export to potions/<name>.png inside the Bloxd zip
+ * Multiply-tint overlay with effect HEX, draw liquid, then glass on top.
+ * If the pack's bottle has an opaque center (common), punch a hole using the
+ * overlay alpha so the tinted liquid is not covered by black fill.
  *
- * Fallback if no overlay: tint interior non-glass pixels of the bottle.
+ * Nearest-Neighbor, RGBA intact. Output → potions/splash_*.png
  */
 (function () {
   var busy = false;
-  var pendingFiles = null; // { "potions/splash_….png": Blob }
+  var pendingFiles = null;
 
-  // Exact HEX → RGB for each Bloxd splash texture
   var SPLASH_COLORS = {
     "potions/splash_aura_xp_potion.png": [0x82, 0xe0, 0x4b],
     "potions/splash_brain_rot_potion.png": [0x8b, 0x7e, 0x66],
@@ -64,6 +61,8 @@
       if (zip.files[raw].dir) continue;
       var n = pathOf(raw).toLowerCase();
       if (!/\.png$/i.test(n)) continue;
+      // skip our own output names if re-ported
+      if (/\/potions\//.test(n)) continue;
       for (var p = 0; p < patterns.length; p++) {
         if (patterns[p].test(n)) {
           if (p < bestScore) {
@@ -102,25 +101,31 @@
     });
   }
 
+  /** Nearest-neighbor draw into fixed size canvas */
   function toCanvas(img, w, h) {
     var c = document.createElement("canvas");
     c.width = w || img.width;
     c.height = h || img.height;
-    var ctx = c.getContext("2d", { alpha: true });
+    var ctx = c.getContext("2d", { alpha: true, willReadFrequently: true });
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, c.width, c.height);
     ctx.drawImage(img, 0, 0, c.width, c.height);
     return c;
   }
 
+  function getData(canvas) {
+    return canvas
+      .getContext("2d", { willReadFrequently: true })
+      .getImageData(0, 0, canvas.width, canvas.height);
+  }
+
   /**
-   * Multiply-tint overlay: R_out = (R * Rhex) / 255, Alpha intact.
-   * Returns a canvas same size as bottleW×bottleH.
+   * Multiply-tint grayscale overlay:
+   *   R_out = (R_img * R_hex) / 255  (G,B same; Alpha unchanged)
    */
-  function multiplyTintOverlay(overlayImg, rgb, bottleW, bottleH) {
-    var src = toCanvas(overlayImg, bottleW, bottleH);
-    var ctx = src.getContext("2d", { alpha: true });
-    var id = ctx.getImageData(0, 0, bottleW, bottleH);
+  function multiplyTintOverlay(overlayImg, rgb, w, h) {
+    var src = toCanvas(overlayImg, w, h);
+    var id = getData(src);
     var d = id.data;
     var hr = rgb[0],
       hg = rgb[1],
@@ -130,89 +135,152 @@
       d[i] = Math.round((d[i] * hr) / 255);
       d[i + 1] = Math.round((d[i + 1] * hg) / 255);
       d[i + 2] = Math.round((d[i + 2] * hb) / 255);
-      // alpha unchanged
     }
-    ctx.putImageData(id, 0, 0);
+    src.getContext("2d").putImageData(id, 0, 0);
     return src;
   }
 
   /**
-   * Fallback when no potion_overlay: tint interior non-glass pixels of bottle,
-   * then composite bottle glass on top of a solid tinted liquid layer built from mask.
+   * True composite:
+   * 1) tinted overlay (liquid)
+   * 2) bottle glass on top, but where overlay has alpha the bottle's
+   *    dark/opaque fill is punched out so liquid stays visible.
+   *    Bright glass highlights on the rim are always kept.
+   */
+  function composeWithOverlay(bottleImg, overlayImg, rgb) {
+    var w = bottleImg.width;
+    var h = bottleImg.height;
+
+    var tinted = multiplyTintOverlay(overlayImg, rgb, w, h);
+    var bottle = toCanvas(bottleImg, w, h);
+
+    var tData = getData(tinted).data;
+    var bData = getData(bottle).data;
+
+    var out = document.createElement("canvas");
+    out.width = w;
+    out.height = h;
+    var ctx = out.getContext("2d", { alpha: true, willReadFrequently: true });
+    ctx.imageSmoothingEnabled = false;
+    var outId = ctx.createImageData(w, h);
+    var o = outId.data;
+
+    for (var i = 0; i < o.length; i += 4) {
+      var tr = tData[i],
+        tg = tData[i + 1],
+        tb = tData[i + 2],
+        ta = tData[i + 3];
+      var br = bData[i],
+        bg = bData[i + 1],
+        bb = bData[i + 2],
+        ba = bData[i + 3];
+
+      // Start with liquid
+      var r = 0,
+        g = 0,
+        b = 0,
+        a = 0;
+      if (ta > 0) {
+        r = tr;
+        g = tg;
+        b = tb;
+        a = ta;
+      }
+
+      // Bottle on top — but punch liquid area if bottle fill is dark/opaque
+      if (ba > 0) {
+        var blum = (br + bg + bb) / 3;
+        var maxc = Math.max(br, bg, bb);
+        var minc = Math.min(br, bg, bb);
+        var chroma = maxc - minc;
+        // Glass highlight / outline: bright or high-contrast edge → always keep
+        var isHighlight = blum > 160 || (blum > 100 && chroma > 20);
+        var isOutline = blum < 40 && ba > 200;
+        var liquidHere = ta > 40;
+
+        if (!liquidHere || isHighlight || isOutline) {
+          // normal alpha composite of bottle over current
+          var baN = ba / 255;
+          var inv = 1 - baN;
+          var a0 = a / 255;
+          var aOut = baN + a0 * inv;
+          if (aOut > 0.001) {
+            r = Math.round((br * baN + r * a0 * inv) / aOut);
+            g = Math.round((bg * baN + g * a0 * inv) / aOut);
+            b = Math.round((bb * baN + b * a0 * inv) / aOut);
+            a = Math.round(aOut * 255);
+          }
+        }
+        // else: skip bottle fill over liquid → liquid stays visible
+      }
+
+      o[i] = r;
+      o[i + 1] = g;
+      o[i + 2] = b;
+      o[i + 3] = a;
+    }
+
+    ctx.putImageData(outId, 0, 0);
+    return out;
+  }
+
+  /**
+   * Fallback without overlay: synthesize liquid from bottle interior,
+   * then put glass rim back on top.
    */
   function fallbackComposite(bottleImg, rgb) {
     var w = bottleImg.width;
     var h = bottleImg.height;
     var bottle = toCanvas(bottleImg, w, h);
-    var bctx = bottle.getContext("2d", { alpha: true });
-    var bd = bctx.getImageData(0, 0, w, h).data;
+    var bd = getData(bottle).data;
 
-    // Build liquid layer: for interior mid-tone pixels, full multiply color by luma
-    var liquid = document.createElement("canvas");
-    liquid.width = w;
-    liquid.height = h;
-    var lctx = liquid.getContext("2d", { alpha: true });
-    var lid = lctx.createImageData(w, h);
-    var ld = lid.data;
+    var out = document.createElement("canvas");
+    out.width = w;
+    out.height = h;
+    var ctx = out.getContext("2d", { alpha: true, willReadFrequently: true });
+    var id = ctx.createImageData(w, h);
+    var d = id.data;
 
     for (var i = 0; i < bd.length; i += 4) {
       var br = bd[i],
         bg = bd[i + 1],
         bb = bd[i + 2],
         ba = bd[i + 3];
+
       if (ba < 8) {
-        ld[i + 3] = 0;
+        d[i + 3] = 0;
         continue;
       }
+
       var lum = (br + bg + bb) / 3;
-      // glass-like: bright near-gray → skip for liquid
-      var isGlass =
-        lum > 160 && Math.abs(br - bg) < 18 && Math.abs(bg - bb) < 18;
-      var isOutline = lum < 28;
-      if (isGlass || isOutline || ba < 180) {
-        ld[i + 3] = 0;
-        continue;
+      var maxc = Math.max(br, bg, bb);
+      var minc = Math.min(br, bg, bb);
+      var chroma = maxc - minc;
+      var isGlass = lum > 155 && chroma < 25;
+      var isOutline = lum < 35;
+
+      if (isGlass || isOutline) {
+        // keep glass / outline as-is
+        d[i] = br;
+        d[i + 1] = bg;
+        d[i + 2] = bb;
+        d[i + 3] = ba;
+      } else if (ba > 120) {
+        // interior → multiply as if grayscale mask
+        var g = lum;
+        d[i] = Math.round((g * rgb[0]) / 255);
+        d[i + 1] = Math.round((g * rgb[1]) / 255);
+        d[i + 2] = Math.round((g * rgb[2]) / 255);
+        d[i + 3] = ba;
+      } else {
+        d[i] = br;
+        d[i + 1] = bg;
+        d[i + 2] = bb;
+        d[i + 3] = ba;
       }
-      // grayscale multiply: treat bottle pixel as gray mask
-      var g = lum;
-      ld[i] = Math.round((g * rgb[0]) / 255);
-      ld[i + 1] = Math.round((g * rgb[1]) / 255);
-      ld[i + 2] = Math.round((g * rgb[2]) / 255);
-      ld[i + 3] = ba;
     }
-    lctx.putImageData(lid, 0, 0);
 
-    // Assemble: liquid first, bottle glass on top
-    var out = document.createElement("canvas");
-    out.width = w;
-    out.height = h;
-    var ctx = out.getContext("2d", { alpha: true });
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, w, h);
-    ctx.drawImage(liquid, 0, 0);
-    ctx.drawImage(bottle, 0, 0);
-    return out;
-  }
-
-  /**
-   * Standard path: tinted overlay under splash bottle glass.
-   */
-  function composeWithOverlay(bottleImg, overlayImg, rgb) {
-    var w = bottleImg.width;
-    var h = bottleImg.height;
-    var tinted = multiplyTintOverlay(overlayImg, rgb, w, h);
-    var bottle = toCanvas(bottleImg, w, h);
-
-    var out = document.createElement("canvas");
-    out.width = w;
-    out.height = h;
-    var ctx = out.getContext("2d", { alpha: true });
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, w, h);
-    // 1) liquid
-    ctx.drawImage(tinted, 0, 0);
-    // 2) glass / bottle on top
-    ctx.drawImage(bottle, 0, 0);
+    ctx.putImageData(id, 0, 0);
     return out;
   }
 
@@ -223,7 +291,6 @@
     setStatus("Looking for splash_potion + potion_overlay in " + (label || "pack") + "…");
 
     try {
-      // Prefer splash_potion.png (Java empty splash bottle)
       var bottleName = findEntry(zip, [
         /textures\/item\/splash_potion\.png$/,
         /\/item\/splash_potion\.png$/,
@@ -274,22 +341,19 @@
         var rgb = SPLASH_COLORS[outPath];
         setStatus("Building " + outPath + " (" + (i + 1) + "/" + keys.length + ")…");
 
-        var canvas;
-        if (overlayImg) {
-          canvas = composeWithOverlay(bottleImg, overlayImg, rgb);
-        } else {
-          canvas = fallbackComposite(bottleImg, rgb);
-        }
+        var canvas = overlayImg
+          ? composeWithOverlay(bottleImg, overlayImg, rgb)
+          : fallbackComposite(bottleImg, rgb);
 
         var blob = await canvasToBlob(canvas);
         pendingFiles[outPath] = blob;
-
-        // also flat name for packs that expect root textures
-        var base = outPath.split("/").pop();
-        pendingFiles[base] = blob;
+        pendingFiles[outPath.split("/").pop()] = blob;
 
         if (previews.length < 6) {
-          previews.push({ stem: base, url: URL.createObjectURL(blob) });
+          previews.push({
+            stem: outPath.split("/").pop(),
+            url: URL.createObjectURL(blob),
+          });
         }
       }
 
@@ -299,7 +363,7 @@
         "Splash potions ready: " +
           keys.length +
           " → potions/ · " +
-          (overlayImg ? "Multiply + overlay" : "fallback interior tint")
+          (overlayImg ? "Multiply + hole-punch" : "fallback")
       );
 
       var box = $("css-potion-previews");
