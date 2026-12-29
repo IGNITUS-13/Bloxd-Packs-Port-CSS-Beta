@@ -1,11 +1,18 @@
 /**
  * CSS Beta — hotbar from Java widgets.png
- * Detect continuous vs separated slots, convert 9→10 for Bloxd, upload, write css/Hotbar.css
+ * Detect continuous vs separated, 9→10 slots, upload, write css/Hotbar.css
+ *
+ * Reliability fixes:
+ * - Write to __bloxdCssFiles as soon as CSS is ready (not only on generate)
+ * - Generation token so overlapping loads don't drop work
+ * - Broader widgets.png path matching
+ * - File-input change + drop both trigger processing
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
   var pendingCss = null;
-  var busy = false;
+  var runId = 0;
+  var processing = false;
 
   function $(id) {
     return document.getElementById(id);
@@ -36,6 +43,16 @@
     }
   }
 
+  function commitCss(css) {
+    pendingCss = css;
+    window.__bloxdCssFiles = window.__bloxdCssFiles || {};
+    if (css) {
+      window.__bloxdCssFiles["css/Hotbar.css"] = css;
+    } else {
+      delete window.__bloxdCssFiles["css/Hotbar.css"];
+    }
+  }
+
   function findWidgetsEntry(zip) {
     var names = Object.keys(zip.files || {});
     var ranked = [];
@@ -43,10 +60,15 @@
       var raw = names[i];
       if (zip.files[raw].dir) continue;
       var n = pathOf(raw).toLowerCase();
-      if (!/widgets\.png$/.test(n)) continue;
-      var score = 2;
+      // accept widgets.png anywhere; prefer vanilla gui path
+      if (!/(^|\/)widgets\.png$/.test(n)) continue;
+      // skip obvious non-gui copies
+      if (/\/fonts\//.test(n)) continue;
+      var score = 5;
       if (/textures\/gui\/widgets\.png$/.test(n)) score = 0;
       else if (/\/gui\/widgets\.png$/.test(n)) score = 1;
+      else if (/textures\/gui\//.test(n)) score = 2;
+      else if (/\/gui\//.test(n)) score = 3;
       ranked.push({ raw: raw, score: score });
     }
     ranked.sort(function (a, b) {
@@ -80,7 +102,6 @@
     });
   }
 
-  /** Crop with nearest-neighbor, RGBA intact */
   function cropRegion(img, sx, sy, sw, sh) {
     sx = Math.max(0, Math.round(sx));
     sy = Math.max(0, Math.round(sy));
@@ -101,9 +122,6 @@
     return c;
   }
 
-  /**
-   * Column alpha check: if entire column is transparent → separated slots
-   */
   function detectSeparated(img, scale) {
     var checkX = Math.round(21 * scale);
     var h = Math.round(22 * scale);
@@ -118,9 +136,9 @@
     var data = ctx.getImageData(0, 0, 1, h).data;
 
     for (var y = 0; y < h; y++) {
-      if (data[y * 4 + 3] > 0) return false; // opaque pixel → continuous
+      if (data[y * 4 + 3] > 0) return false;
     }
-    return true; // all transparent → separated
+    return true;
   }
 
   function buildContinuousHotbar(img, scale) {
@@ -137,12 +155,9 @@
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, totalW, h);
 
-    // 1. Left: border + slots 1–5
     ctx.drawImage(img, 0, 0, leftW, h, 0, 0, leftW, h);
-    // 2. Duplicate slot 5
     var slot5x = Math.round(81 * scale);
     ctx.drawImage(img, slot5x, 0, midW, h, leftW, 0, midW, h);
-    // 3. Right: slots 6–9 + border
     var rightSrcX = Math.round(101 * scale);
     ctx.drawImage(img, rightSrcX, 0, rightW, h, leftW + midW, 0, rightW, h);
 
@@ -241,14 +256,13 @@
       "    border: 0px solid #00000000 !important;",
       "}",
       "",
-      ".HotBarItem { /* Shop/Inventory */",
+      ".HotBarItem {",
       "    background-image: url(" + slotUrl + ");",
       "    background-repeat: no-repeat !important;",
       "    background-position: center !important;",
       "    background-color: #00000000 !important;",
       "    border: 0.25rem solid #00000000 !important;",
       "    border-radius: 0 !important;",
-      "    background-repeat: no-repeat !important;",
       "    image-rendering: pixelated !important;",
       "    background-size: cover !important;",
       "    outline: 0px solid #000 !important;",
@@ -262,7 +276,6 @@
       "    background-color: #00000000 !important;",
       "    border: 0rem solid #00000000 !important;",
       "    border-radius: 0 !important;",
-      "    background-repeat: no-repeat !important;",
       "    image-rendering: pixelated !important;",
       "    background-size: cover !important;",
       "    outline: 0px solid #000 !important;",
@@ -280,7 +293,7 @@
     ].join("\n");
   }
 
-  async function processWidgets(img) {
+  async function processWidgets(img, myRun) {
     var scale = img.width / 256;
     if (!(scale > 0)) scale = 1;
 
@@ -291,7 +304,6 @@
         : "Detected: continuous bar (scale " + scale.toFixed(2) + ")"
     );
 
-    // Selected highlight — always
     var selCanvas = cropRegion(
       img,
       0,
@@ -300,8 +312,10 @@
       Math.round(24 * scale)
     );
     var selBlob = await canvasToBlob(selCanvas);
+    if (myRun !== runId) return;
     setStatus("Uploading selected highlight…");
     var selectedUrl = await uploadBlob(selBlob, "hotbar_selected.png");
+    if (myRun !== runId) return;
     showPreview(selectedUrl, "selected");
 
     if (isSeparated) {
@@ -313,54 +327,61 @@
         Math.round(22 * scale)
       );
       var slotBlob = await canvasToBlob(slotCanvas);
+      if (myRun !== runId) return;
       setStatus("Uploading slot texture…");
       var slotUrl = await uploadBlob(slotBlob, "hotbar_slot.png");
+      if (myRun !== runId) return;
       showPreview(slotUrl, "main");
-      pendingCss = cssSeparated(slotUrl, selectedUrl);
-      setStatus("Hotbar ready (separated slots): " + slotUrl);
+      commitCss(cssSeparated(slotUrl, selectedUrl));
+      setStatus("Hotbar ready (separated) — css/Hotbar.css OK · " + slotUrl);
     } else {
       var barCanvas = buildContinuousHotbar(img, scale);
       var barBlob = await canvasToBlob(barCanvas);
+      if (myRun !== runId) return;
       setStatus("Uploading 10-slot hotbar…");
       var hotbarUrl = await uploadBlob(barBlob, "hotbar.png");
+      if (myRun !== runId) return;
       showPreview(hotbarUrl, "main");
-      pendingCss = cssContinuous(hotbarUrl, selectedUrl);
-      setStatus("Hotbar ready (continuous 10 slots): " + hotbarUrl);
+      commitCss(cssContinuous(hotbarUrl, selectedUrl));
+      setStatus("Hotbar ready (continuous) — css/Hotbar.css OK · " + hotbarUrl);
     }
   }
 
   async function processZip(zip, label) {
-    if (busy) return;
-    busy = true;
-    pendingCss = null;
+    var myRun = ++runId;
+    processing = true;
+    commitCss(null);
     setStatus("Looking for widgets.png in " + (label || "pack") + "…");
     try {
       var entry = findWidgetsEntry(zip);
       if (!entry) {
-        setStatus("No widgets.png — convert still works.");
-        busy = false;
+        setStatus("No widgets.png found — Hotbar.css will not be added.");
+        processing = false;
         return;
       }
       setStatus("Found " + entry + " — analyzing…");
       var blob = await zip.files[entry].async("blob");
+      if (myRun !== runId) return;
       blob = new Blob([blob], { type: "image/png" });
       var img = await loadImageFromBlob(blob);
-      await processWidgets(img);
+      if (myRun !== runId) return;
+      await processWidgets(img, myRun);
     } catch (e) {
-      setStatus(
-        "Hotbar skipped: " +
-          (e && e.message ? e.message : e) +
-          " — convert still works."
-      );
-      pendingCss = null;
+      if (myRun === runId) {
+        commitCss(null);
+        setStatus(
+          "Hotbar skipped: " +
+            (e && e.message ? e.message : e) +
+            " — convert still works, but no Hotbar.css."
+        );
+      }
     }
-    busy = false;
+    if (myRun === runId) processing = false;
   }
 
   function installHooks() {
     if (!window.JSZip) return;
 
-    // Shared CSS registry so crosshair + hotbar both inject safely
     window.__bloxdCssFiles = window.__bloxdCssFiles || {};
 
     if (JSZip.prototype && !JSZip.prototype.__bloxdCssGenHooked) {
@@ -368,6 +389,11 @@
       if (typeof origGen === "function") {
         JSZip.prototype.generateAsync = function (options) {
           try {
+            // always re-sync from pendingCss if present
+            if (pendingCss) {
+              window.__bloxdCssFiles = window.__bloxdCssFiles || {};
+              window.__bloxdCssFiles["css/Hotbar.css"] = pendingCss;
+            }
             var files = window.__bloxdCssFiles || {};
             var keys = Object.keys(files);
             for (var i = 0; i < keys.length; i++) {
@@ -380,7 +406,7 @@
       }
     }
 
-    // Sync pending into registry before each generate
+    // Ensure Hotbar is re-committed even if another script wrapped generate first
     if (JSZip.prototype && !JSZip.prototype.__hotbarGenSync) {
       var prev = JSZip.prototype.generateAsync;
       JSZip.prototype.generateAsync = function (options) {
@@ -388,6 +414,11 @@
           if (pendingCss) {
             window.__bloxdCssFiles = window.__bloxdCssFiles || {};
             window.__bloxdCssFiles["css/Hotbar.css"] = pendingCss;
+          }
+          if (processing && !pendingCss) {
+            console.warn(
+              "[hotbar-port] Convert while hotbar still processing — Hotbar.css may be missing. Wait until status says ready."
+            );
           }
         } catch (_) {}
         return prev.apply(this, arguments);
@@ -418,6 +449,23 @@
     }
   }
 
+  function bindFileInput() {
+    var input = $("pack-file");
+    if (!input || input.__hotbarBound) return;
+    input.__hotbarBound = true;
+    input.addEventListener("change", function () {
+      try {
+        var f = input.files && input.files[0];
+        if (f && typeof JSZip !== "undefined") {
+          setStatus("Loading pack for hotbar…");
+          JSZip.loadAsync(f).then(function (zip) {
+            processZip(zip, f.name);
+          });
+        }
+      } catch (_) {}
+    });
+  }
+
   function init() {
     try {
       if (!localStorage.getItem("bloxd_css_worker_url")) {
@@ -426,8 +474,11 @@
     } catch (_) {}
 
     installHooks();
+    bindFileInput();
     setTimeout(installHooks, 0);
+    setTimeout(bindFileInput, 0);
     setTimeout(installHooks, 300);
+    setTimeout(bindFileInput, 300);
     setTimeout(installHooks, 1000);
 
     var drop = $("dropzone");
