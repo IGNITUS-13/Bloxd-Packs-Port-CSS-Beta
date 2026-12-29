@@ -8,12 +8,11 @@
 <link rel="icon" type="image/png" href="https://i.ibb.co/SX4c4R2v/logo.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/style.css">
 <style>
-  /* Custom branding — Bloxd Ports */
   body {
     background-color: #0a0a0c !important;
     background-image:
       linear-gradient(180deg, rgba(10,10,12,0.55) 0%, rgba(10,10,12,0.82) 100%),
-      url("https://i.ibb.co/1GcGQBCQ/fondo.png") !important;
+      url("https://i.ibb.co/BHZNw2hX/fondo2.png") !important;
     background-size: cover !important;
     background-position: center !important;
     background-attachment: fixed !important;
@@ -24,18 +23,9 @@
     backdrop-filter: blur(10px);
     border-bottom: 1px solid rgba(255, 100, 40, 0.25) !important;
   }
-  .brand .mark {
-    display: none !important;
-  }
+  .brand .mark { display: none !important; }
   .brand-logo {
-    width: 52px;
-    height: 52px;
-    object-fit: contain;
-    image-rendering: auto;
-    border-radius: 8px;
-  }
-  .brand b {
-    letter-spacing: 0.02em;
+    width: 52px; height: 52px; object-fit: contain; border-radius: 8px;
   }
   .panel, .hero {
     background: rgba(16, 16, 20, 0.78) !important;
@@ -46,16 +36,10 @@
     background: linear-gradient(135deg, #ff6a2a, #e04510) !important;
     border: none !important;
   }
-  .primary:hover {
-    filter: brightness(1.08);
-  }
   .pill {
     background: rgba(255, 90, 30, 0.2) !important;
     color: #ffb48a !important;
     border: 1px solid rgba(255, 100, 40, 0.35);
-  }
-  footer {
-    opacity: 0.75;
   }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
@@ -132,27 +116,22 @@
       <input id="include-css" type="checkbox" style="display:none" tabindex="-1" aria-hidden="true">
       <button class="primary" id="convert-btn" type="submit">Convert pack <span>↗</span></button>
     </form>
-
     <div class="panel" style="margin-top:1rem;border:1px solid #333;padding:1rem;border-radius:8px;">
       <p class="eyebrow">CROSSHAIR</p>
-      <p class="note">Top-left 16×16 · <b>white pixels only</b> · black → transparent · <code>css/Crosshair.css</code></p>
+      <p class="note">Top-left 16×16 · white pixels only · <code>css/Crosshair.css</code></p>
       <div id="css-crosshair-status" class="status">Waiting for a Java pack…</div>
-      <p style="margin-top:0.5rem">
-        <a id="css-crosshair-link" href="#" target="_blank" rel="noopener" hidden></a>
-      </p>
+      <p style="margin-top:0.5rem"><a id="css-crosshair-link" href="#" target="_blank" rel="noopener" hidden></a></p>
       <img id="css-crosshair-preview" alt="Crosshair preview" hidden style="image-rendering:pixelated;width:48px;height:48px;background:#222;border-radius:6px;margin-top:0.5rem;">
     </div>
-
     <div class="panel" style="margin-top:1rem;border:1px solid #333;padding:1rem;border-radius:8px;">
       <p class="eyebrow">HOTBAR</p>
-      <p class="note">From <code>widgets.png</code> · auto detect continuous vs separated · 9→10 slots · <code>css/Hotbar.css</code></p>
+      <p class="note">From <code>widgets.png</code> · continuous vs separated · 9→10 · <code>css/Hotbar.css</code></p>
       <div id="css-hotbar-status" class="status">Waiting for a Java pack…</div>
       <div style="display:flex;gap:0.75rem;align-items:center;margin-top:0.5rem;flex-wrap:wrap;">
         <img id="css-hotbar-preview" alt="Hotbar preview" hidden style="image-rendering:pixelated;max-height:48px;background:#222;border-radius:6px;">
         <img id="css-hotbar-selected-preview" alt="Selected preview" hidden style="image-rendering:pixelated;width:48px;height:48px;background:#222;border-radius:6px;">
       </div>
     </div>
-
     <div id="status" class="status" role="status" aria-live="polite">Choose a ZIP to start.</div>
     <div id="results" class="results" hidden>
       <div class="result-top">
