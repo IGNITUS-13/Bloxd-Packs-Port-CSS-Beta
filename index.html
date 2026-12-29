@@ -3,9 +3,61 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101114">
-<title>Bloxd Packs Port — CSS BETA (unofficial)</title>
+<meta name="theme-color" content="#0a0a0c">
+<title>Bloxd Ports</title>
+<link rel="icon" type="image/png" href="https://i.ibb.co/SX4c4R2v/logo.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/style.css">
+<style>
+  /* Custom branding — Bloxd Ports */
+  body {
+    background-color: #0a0a0c !important;
+    background-image:
+      linear-gradient(180deg, rgba(10,10,12,0.55) 0%, rgba(10,10,12,0.82) 100%),
+      url("https://i.ibb.co/1GcGQBCQ/fondo.png") !important;
+    background-size: cover !important;
+    background-position: center !important;
+    background-attachment: fixed !important;
+    background-repeat: no-repeat !important;
+  }
+  .topbar {
+    background: rgba(8, 8, 10, 0.72) !important;
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid rgba(255, 100, 40, 0.25) !important;
+  }
+  .brand .mark {
+    display: none !important;
+  }
+  .brand-logo {
+    width: 52px;
+    height: 52px;
+    object-fit: contain;
+    image-rendering: auto;
+    border-radius: 8px;
+  }
+  .brand b {
+    letter-spacing: 0.02em;
+  }
+  .panel, .hero {
+    background: rgba(16, 16, 20, 0.78) !important;
+    border: 1px solid rgba(255, 100, 40, 0.18) !important;
+    backdrop-filter: blur(8px);
+  }
+  .primary {
+    background: linear-gradient(135deg, #ff6a2a, #e04510) !important;
+    border: none !important;
+  }
+  .primary:hover {
+    filter: brightness(1.08);
+  }
+  .pill {
+    background: rgba(255, 90, 30, 0.2) !important;
+    color: #ffb48a !important;
+    border: 1px solid rgba(255, 100, 40, 0.35);
+  }
+  footer {
+    opacity: 0.75;
+  }
+</style>
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/zl_part_0.js" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/zl_part_1.js" defer></script>
@@ -21,18 +73,18 @@
 <body>
 <header class="topbar">
   <a class="brand" href="./">
-    <span class="mark">BP</span>
+    <img class="brand-logo" src="https://i.ibb.co/SX4c4R2v/logo.png" alt="Bloxd Ports">
     <span>
-      <b>Bloxd Packs Port</b>
+      <b>Bloxd Ports</b>
       <small>CSS BETA · UNOFFICIAL</small>
     </span>
   </a>
-  <span class="pill" style="background:#5c1a1a;color:#ffb4b4">UNOFFICIAL CSS BETA</span>
+  <span class="pill">UNOFFICIAL CSS BETA</span>
 </header>
 <main>
   <section class="hero">
     <p class="eyebrow">CSS / GUI EXPERIMENT</p>
-    <h1>CSS Beta.<br><span>Crosshair + Hotbar from Java pack.</span></h1>
+    <h1>Bloxd Ports.<br><span>Crosshair + Hotbar from Java pack.</span></h1>
     <p class="intro">Extracts crosshair from <code>icons.png</code> (white pixels only) and hotbar from <code>widgets.png</code>. Writes <code>css/Crosshair.css</code> and <code>css/Hotbar.css</code>.</p>
   </section>
   <section class="panel">
@@ -120,7 +172,7 @@
       <details><summary>View unmapped images</summary><ul id="unmapped-list"></ul></details>
     </div>
   </section>
-  <footer>Unofficial CSS beta · Not affiliated with Minecraft or Bloxd.io · Stable tool is Bloxd-Packs-Port main.</footer>
+  <footer>Bloxd Ports · Unofficial CSS beta · Not affiliated with Minecraft or Bloxd.io</footer>
 </main>
 </body>
 </html>
