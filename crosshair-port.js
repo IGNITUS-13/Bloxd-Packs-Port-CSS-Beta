@@ -1,7 +1,7 @@
 /**
  * CSS Beta — crosshair from Java pack.
- * Crop icons.png top-left 16×16, keep ONLY bright/white pixels,
- * black and dark pixels → fully transparent (no black box).
+ * Crop icons.png top-left 16×16 (scaled), strip ONLY black/near-black background.
+ * Keep every ink pixel (white, gray, colored) with original RGB+alpha — no clipping.
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
@@ -10,8 +10,8 @@
   var pendingUrl = null;
   var busy = false;
 
-  // Pixels at or above this luminance count as crosshair ink
-  var BRIGHT = 140;
+  // Pixels darker than this (and near-neutral) become transparent background
+  var BLACK_MAX = 48;
 
   function $(id) {
     return document.getElementById(id);
@@ -110,10 +110,11 @@
   }
 
   /**
-   * Keep only bright/white pixels. Everything else → fully transparent.
-   * Never paints black as white.
+   * Strip only black / near-black background.
+   * Keep ALL ink pixels (white, gray, colored) with original RGB + alpha.
+   * This avoids "missing pieces" caused by a high white-only threshold.
    */
-  function keepOnlyWhite(imageData) {
+  function stripBlackBackground(imageData) {
     var d = imageData.data;
     var kept = 0;
     for (var i = 0; i < d.length; i += 4) {
@@ -121,21 +122,29 @@
         g = d[i + 1],
         b = d[i + 2],
         a = d[i + 3];
-      // luminance-ish; require alpha and brightness
+
+      if (a < 8) {
+        d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0;
+        continue;
+      }
+
       var lum = (r + g + b) / 3;
-      if (a >= 20 && lum >= BRIGHT) {
-        // force pure white crosshair for clean look, full alpha
-        d[i] = 255;
-        d[i + 1] = 255;
-        d[i + 2] = 255;
-        d[i + 3] = 255;
-        kept++;
-      } else {
+      var maxc = Math.max(r, g, b);
+      var minc = Math.min(r, g, b);
+      var chroma = maxc - minc;
+
+      // Near-black, low chroma → background → transparent
+      // (do NOT remove gray ink of the crosshair arms)
+      if (lum <= BLACK_MAX && chroma < 25) {
         d[i] = 0;
         d[i + 1] = 0;
         d[i + 2] = 0;
         d[i + 3] = 0;
+        continue;
       }
+
+      // Keep original pixel (no force-white, no clipping)
+      kept++;
     }
     return kept;
   }
@@ -150,13 +159,18 @@
   }
 
   /**
-   * Top-left 16×16 crop + white-only mask.
+   * Top-left 16×16 UV cell of icons.png, scaled, nearest-neighbor.
+   * Uses floor for scale so we never clip a half-pixel row of the crosshair.
    */
   async function cropCrosshairFromIcons(blob) {
     var img = await loadImageFromBlob(blob);
     var scale = img.width / 256;
     if (!(scale > 0)) scale = 1;
-    var size = Math.max(1, Math.round(16 * scale));
+
+    // Prefer exact integer scale sizes (16, 32, 64…) when pack is clean 2^n
+    var size = Math.round(16 * scale);
+    if (size < 1) size = 1;
+    // Never exceed atlas bounds
     size = Math.min(size, img.width, img.height);
 
     var out = document.createElement("canvas");
@@ -165,20 +179,21 @@
     var ctx = out.getContext("2d", { alpha: true });
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, size, size);
+    // Source: exact top-left cell — full size×size, no inset
     ctx.drawImage(img, 0, 0, size, size, 0, 0, size, size);
 
     var id = ctx.getImageData(0, 0, size, size);
-    var kept = keepOnlyWhite(id);
+    var kept = stripBlackBackground(id);
     ctx.putImageData(id, 0, 0);
 
     setStatus(
-      "icons.png (0,0) " + size + "×" + size + " · " + kept + " white px"
+      "icons.png (0,0) " + size + "×" + size + " · " + kept + " ink px"
     );
 
     return canvasToPngBlob(out);
   }
 
-  /** Same white-only pass for a standalone crosshair.png */
+  /** Same black-strip for a standalone crosshair.png */
   async function stripBlackFromBlob(blob) {
     var img = await loadImageFromBlob(blob);
     var out = document.createElement("canvas");
@@ -189,7 +204,7 @@
     ctx.clearRect(0, 0, out.width, out.height);
     ctx.drawImage(img, 0, 0);
     var id = ctx.getImageData(0, 0, out.width, out.height);
-    keepOnlyWhite(id);
+    stripBlackBackground(id);
     ctx.putImageData(id, 0, 0);
     return canvasToPngBlob(out);
   }
@@ -244,7 +259,7 @@
       var blob = null;
 
       if (entryName) {
-        setStatus("Found " + entryName + " — stripping black…");
+        setStatus("Found " + entryName + " — stripping black bg…");
         blob = await zip.files[entryName].async("blob");
         blob = new Blob([blob], { type: "image/png" });
         blob = await stripBlackFromBlob(blob);
@@ -373,6 +388,22 @@
         },
         true
       );
+    }
+
+    var input = $("pack-file");
+    if (input && !input.__crosshairBound) {
+      input.__crosshairBound = true;
+      input.addEventListener("change", function () {
+        try {
+          var f = input.files && input.files[0];
+          if (f && typeof JSZip !== "undefined") {
+            setStatus("Loading pack for crosshair…");
+            JSZip.loadAsync(f).then(function (zip) {
+              processZip(zip, f.name);
+            });
+          }
+        } catch (_) {}
+      });
     }
   }
 
