@@ -2,34 +2,37 @@
  * CSS Beta — splash potions from Java pack
  *
  * Uses potion_bottle_splash (+ potion_overlay if present) as template,
- * tints liquid with effect colors, writes Bloxd splash_*.png into the export zip.
+ * tints liquid with Bloxd-reference effect colors, writes splash_*.png.
+ *
+ * Palette sampled from official-style Bloxd splash textures (dominant liquid RGB).
  */
 (function () {
   var busy = false;
-  var pendingFiles = null; // { "splash_strength_potion.png": Blob, ... }
+  var pendingFiles = null;
 
-  // Bloxd splash texture stem → liquid color (RGB)
-  // User-defined palette + sensible defaults for the rest
+  // Dominant liquid colors sampled from reference splash potions (16x16 Bloxd style)
   var SPLASH_COLORS = {
-    splash_strength_potion: [122, 43, 192], // purple
-    splash_regen_potion: [224, 32, 32], // red
-    splash_heal_potion: [255, 107, 157], // pink
-    splash_jump_potion: [92, 224, 106], // light green
-    splash_poison: [45, 107, 45], // dark green
-    splash_instant_damage_potion: [90, 10, 10], // very dark red
-    splash_heat_resistance_potion: [255, 107, 74], // light distinct red
-    splash_speed_potion: [90, 180, 255], // light blue
-    splash_slowness_potion: [90, 100, 140], // slate blue-gray
-    splash_invisibility_potion: [180, 200, 220], // pale
-    splash_weakness_potion: [90, 70, 90], // muted purple-gray
-    splash_defense_potion: [80, 140, 200],
-    splash_haste_potion: [220, 180, 60],
-    splash_knockback_potion: [160, 100, 60],
-    splash_shield_potion: [100, 160, 200],
-    splash_double_jump_potion: [120, 230, 160],
-    splash_mining_yield_potion: [200, 160, 80],
-    splash_aura_xp_potion: [120, 220, 90],
-    splash_milk_potion: [240, 240, 245],
+    splash_strength_potion: [158, 83, 162],
+    splash_regen_potion: [246, 78, 78],
+    splash_heal_potion: [223, 84, 144],
+    splash_jump_potion: [104, 195, 128],
+    splash_poison: [8, 94, 53],
+    splash_instant_damage_potion: [51, 16, 19],
+    splash_heat_resistance_potion: [216, 0, 7],
+    splash_speed_potion: [70, 184, 190],
+    splash_slowness_potion: [70, 56, 74],
+    splash_invisibility_potion: [107, 107, 107],
+    splash_weakness_potion: [107, 28, 28],
+    splash_defense_potion: [185, 178, 42],
+    splash_haste_potion: [75, 33, 116],
+    splash_knockback_potion: [168, 76, 10],
+    splash_shield_potion: [255, 185, 20],
+    splash_double_jump_potion: [254, 234, 104],
+    splash_mining_yield_potion: [110, 36, 52],
+    splash_aura_xp_potion: [97, 244, 109],
+    splash_milk_potion: [207, 198, 169],
+    splash_brain_rot_potion: [102, 39, 63],
+    splash_x_ray_vision_potion: [253, 112, 8],
   };
 
   function $(id) {
@@ -92,7 +95,6 @@
     });
   }
 
-  /** Draw img onto canvas at its native size */
   function toCanvas(img) {
     var c = document.createElement("canvas");
     c.width = img.width;
@@ -105,17 +107,15 @@
   }
 
   /**
-   * Tint liquid pixels.
-   * If overlay is provided: use overlay alpha/luma as mask, multiply by color, composite under glass.
-   * Else: recolor mid-brightness opaque pixels (typical liquid body), keep bright glass highlights.
+   * Tint like Bloxd splash potions: saturated liquid body, glass outline untouched.
+   * Prefer potion_overlay mask when present; otherwise mid-tone opaque body.
    */
   function tintPotion(bottleImg, overlayImg, rgb) {
     var bottle = toCanvas(bottleImg);
     var w = bottle.width;
     var h = bottle.height;
     var bctx = bottle.getContext("2d", { alpha: true });
-    var bdata = bctx.getImageData(0, 0, w, h);
-    var bd = bdata.data;
+    var bd = bctx.getImageData(0, 0, w, h).data;
 
     var od = null;
     if (overlayImg) {
@@ -125,7 +125,6 @@
       var octx = oc.getContext("2d", { alpha: true });
       octx.imageSmoothingEnabled = false;
       octx.clearRect(0, 0, w, h);
-      // scale overlay to bottle size if needed
       octx.drawImage(overlayImg, 0, 0, w, h);
       od = octx.getImageData(0, 0, w, h).data;
     }
@@ -150,32 +149,38 @@
       }
 
       var strength = 0;
+      var lum = (br + bg + bb) / 3;
+
       if (od) {
-        // overlay mask: use alpha * luminance
         var oa = od[i + 3] / 255;
         var ol = (od[i] + od[i + 1] + od[i + 2]) / (3 * 255);
-        strength = oa * Math.max(ol, 0.15);
+        // strong mask: overlay defines liquid almost fully
+        strength = oa * Math.max(0.25, ol);
+        strength = Math.min(1, strength * 1.15);
       } else {
-        // heuristic: liquid is opaque, not near-white highlight, not near-black outline
-        var lum = (br + bg + bb) / 3;
-        if (ba > 200 && lum > 25 && lum < 210) {
-          // more strength in mid tones
-          strength = 1 - Math.abs(lum - 110) / 140;
-          strength = Math.max(0, Math.min(1, strength));
-          // reduce strength on very gray-equal glass edges that are high luma
-          if (lum > 180 && Math.abs(br - bg) < 12 && Math.abs(bg - bb) < 12) {
-            strength *= 0.15;
+        // liquid body: opaque mid tones; skip pure black outline & near-white glass
+        if (ba > 180 && lum > 18 && lum < 230) {
+          strength = 0.92;
+          // soft edges near glass highlights
+          if (lum > 190) strength = 0.25;
+          else if (lum > 160) strength = 0.55;
+          // gray-equal bright pixels = glass rim
+          if (lum > 150 && Math.abs(br - bg) < 14 && Math.abs(bg - bb) < 14) {
+            strength *= 0.12;
           }
+          // very dark outline stays dark
+          if (lum < 35) strength = 0.15;
         }
       }
 
-      if (strength > 0.05) {
-        // preserve bottle shading: multiply color by bottle luma factor
-        var shade = (br + bg + bb) / (3 * 255);
-        shade = 0.35 + shade * 0.9;
+      if (strength > 0.04) {
+        // shade from bottle luminance so highlights stay brighter
+        var shade = lum / 255;
+        shade = 0.45 + shade * 0.85;
         var cr = Math.min(255, Math.round(rgb[0] * shade));
         var cg = Math.min(255, Math.round(rgb[1] * shade));
         var cb = Math.min(255, Math.round(rgb[2] * shade));
+        // blend toward target color (more saturated than before)
         d[i] = Math.round(br * (1 - strength) + cr * strength);
         d[i + 1] = Math.round(bg * (1 - strength) + cg * strength);
         d[i + 2] = Math.round(bb * (1 - strength) + cb * strength);
@@ -242,20 +247,18 @@
         var canvas = tintPotion(bottleImg, overlayImg, rgb);
         var blob = await canvasToBlob(canvas);
         pendingFiles[stem + ".png"] = blob;
-        if (previews.length < 4) {
+        if (previews.length < 6) {
           previews.push({ stem: stem, url: URL.createObjectURL(blob) });
         }
       }
 
-      // register into shared export map as ArrayBuffer later on generate
       window.__bloxdPotionFiles = pendingFiles;
 
       setStatus(
         "Splash potions ready: " +
           keys.length +
-          " textures (" +
-          (overlayName ? "overlay tint" : "heuristic tint") +
-          ")"
+          " (Bloxd palette) · " +
+          (overlayName ? "overlay" : "heuristic")
       );
 
       var box = $("css-potion-previews");
@@ -295,7 +298,6 @@
             if (files) {
               var keys = Object.keys(files);
               for (var i = 0; i < keys.length; i++) {
-                // Bloxd texture packs use flat texture names
                 this.file(keys[i], files[keys[i]]);
                 this.file("textures/" + keys[i], files[keys[i]]);
               }
@@ -356,6 +358,22 @@
         },
         true
       );
+    }
+
+    var input = $("pack-file");
+    if (input && !input.__potionBound) {
+      input.__potionBound = true;
+      input.addEventListener("change", function () {
+        try {
+          var f = input.files && input.files[0];
+          if (f && typeof JSZip !== "undefined") {
+            setStatus("Loading pack for potions…");
+            JSZip.loadAsync(f).then(function (zip) {
+              processZip(zip, f.name);
+            });
+          }
+        } catch (_) {}
+      });
     }
   }
 
