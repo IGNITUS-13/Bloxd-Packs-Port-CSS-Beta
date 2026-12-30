@@ -5,38 +5,37 @@
  *   - potion_overlay.png  (grayscale liquid mask)
  *   - splash_potion.png   (bottle / glass)
  *
- * Multiply-tint overlay with effect HEX, draw liquid, then glass on top.
- * If the pack's bottle has an opaque center (common), punch a hole using the
- * overlay alpha so the tinted liquid is not covered by black fill.
- *
- * Nearest-Neighbor, RGBA intact. Output → potions/splash_*.png
+ * Multiply-tint overlay, composite with hole-punch for opaque bottle fills.
+ * Output size snaps to 16 / 32 / 64 / 128 (same for bottle + overlay).
+ * Files go at ZIP root as splash_*.png — NO potions/ folder.
  */
 (function () {
   var busy = false;
   var pendingFiles = null;
 
+  // Flat names only (no potions/ folder)
   var SPLASH_COLORS = {
-    "potions/splash_aura_xp_potion.png": [0x82, 0xe0, 0x4b],
-    "potions/splash_brain_rot_potion.png": [0x8b, 0x7e, 0x66],
-    "potions/splash_defense_potion.png": [0x4c, 0x6b, 0x8a],
-    "potions/splash_double_jump_potion.png": [0xb8, 0xe2, 0xf2],
-    "potions/splash_haste_potion.png": [0xd5, 0x86, 0x56],
-    "potions/splash_heal_potion.png": [0xc8, 0x5a, 0x77],
-    "potions/splash_heat_resistance_potion.png": [0xe0, 0x7a, 0x38],
-    "potions/splash_instant_damage_potion.png": [0x47, 0x1a, 0x27],
-    "potions/splash_invisibility_potion.png": [0x85, 0x9e, 0x8e],
-    "potions/splash_jump_potion.png": [0x58, 0xc4, 0x56],
-    "potions/splash_knockback_potion.png": [0x6d, 0x7a, 0x89],
-    "potions/splash_milk_potion.png": [0xea, 0xea, 0xea],
-    "potions/splash_mining_yield_potion.png": [0x52, 0x99, 0x7a],
-    "potions/splash_poison.png": [0x19, 0x44, 0x33],
-    "potions/splash_regen_potion.png": [0xd6, 0x68, 0x9b],
-    "potions/splash_shield_potion.png": [0x5f, 0xa8, 0xd3],
-    "potions/splash_slowness_potion.png": [0x82, 0x6d, 0x8c],
-    "potions/splash_speed_potion.png": [0x6c, 0xa5, 0xa6],
-    "potions/splash_strength_potion.png": [0xe0, 0xb4, 0x4b],
-    "potions/splash_weakness_potion.png": [0x3c, 0x41, 0x4e],
-    "potions/splash_x_ray_vision_potion.png": [0x4a, 0x1d, 0x2c],
+    "splash_aura_xp_potion.png": [0x82, 0xe0, 0x4b],
+    "splash_brain_rot_potion.png": [0x8b, 0x7e, 0x66],
+    "splash_defense_potion.png": [0x4c, 0x6b, 0x8a],
+    "splash_double_jump_potion.png": [0xb8, 0xe2, 0xf2],
+    "splash_haste_potion.png": [0xd5, 0x86, 0x56],
+    "splash_heal_potion.png": [0xc8, 0x5a, 0x77],
+    "splash_heat_resistance_potion.png": [0xe0, 0x7a, 0x38],
+    "splash_instant_damage_potion.png": [0x47, 0x1a, 0x27],
+    "splash_invisibility_potion.png": [0x85, 0x9e, 0x8e],
+    "splash_jump_potion.png": [0x58, 0xc4, 0x56],
+    "splash_knockback_potion.png": [0x6d, 0x7a, 0x89],
+    "splash_milk_potion.png": [0xea, 0xea, 0xea],
+    "splash_mining_yield_potion.png": [0x52, 0x99, 0x7a],
+    "splash_poison.png": [0x19, 0x44, 0x33],
+    "splash_regen_potion.png": [0xd6, 0x68, 0x9b],
+    "splash_shield_potion.png": [0x5f, 0xa8, 0xd3],
+    "splash_slowness_potion.png": [0x82, 0x6d, 0x8c],
+    "splash_speed_potion.png": [0x6c, 0xa5, 0xa6],
+    "splash_strength_potion.png": [0xe0, 0xb4, 0x4b],
+    "splash_weakness_potion.png": [0x3c, 0x41, 0x4e],
+    "splash_x_ray_vision_potion.png": [0x4a, 0x1d, 0x2c],
   };
 
   function $(id) {
@@ -52,6 +51,43 @@
     if (el) el.textContent = msg;
   }
 
+  /** Snap side length to standard item texture sizes */
+  function snapSize(side) {
+    var s = Math.max(1, Math.round(side));
+    if (s <= 20) return 16;
+    if (s <= 40) return 32;
+    if (s <= 80) return 64;
+    if (s <= 160) return 128;
+    if (s <= 320) return 256;
+    return s;
+  }
+
+  /**
+   * Target square size from bottle (and overlay if present).
+   * Both sources are resampled to this single size with nearest-neighbor.
+   */
+  function resolveTargetSize(bottleImg, overlayImg) {
+    var side = Math.min(bottleImg.width, bottleImg.height);
+    if (overlayImg) {
+      side = Math.min(side, overlayImg.width, overlayImg.height);
+    }
+    // Prefer bottle's natural resolution when it's already a clean size
+    var bottleSide = Math.min(bottleImg.width, bottleImg.height);
+    var snappedBottle = snapSize(bottleSide);
+    // If bottle is exact 16/32/64… use that; else snap min side
+    if (
+      bottleImg.width === bottleImg.height &&
+      (bottleSide === 16 ||
+        bottleSide === 32 ||
+        bottleSide === 64 ||
+        bottleSide === 128 ||
+        bottleSide === 256)
+    ) {
+      return bottleSide;
+    }
+    return snappedBottle;
+  }
+
   function findEntry(zip, patterns) {
     var names = Object.keys(zip.files || {});
     var best = null;
@@ -61,7 +97,6 @@
       if (zip.files[raw].dir) continue;
       var n = pathOf(raw).toLowerCase();
       if (!/\.png$/i.test(n)) continue;
-      // skip our own output names if re-ported
       if (/\/potions\//.test(n)) continue;
       for (var p = 0; p < patterns.length; p++) {
         if (patterns[p].test(n)) {
@@ -101,15 +136,15 @@
     });
   }
 
-  /** Nearest-neighbor draw into fixed size canvas */
+  /** Nearest-neighbor into exact w×h canvas */
   function toCanvas(img, w, h) {
     var c = document.createElement("canvas");
-    c.width = w || img.width;
-    c.height = h || img.height;
+    c.width = w;
+    c.height = h;
     var ctx = c.getContext("2d", { alpha: true, willReadFrequently: true });
     ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, c.width, c.height);
-    ctx.drawImage(img, 0, 0, c.width, c.height);
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(img, 0, 0, w, h);
     return c;
   }
 
@@ -119,12 +154,8 @@
       .getImageData(0, 0, canvas.width, canvas.height);
   }
 
-  /**
-   * Multiply-tint grayscale overlay:
-   *   R_out = (R_img * R_hex) / 255  (G,B same; Alpha unchanged)
-   */
-  function multiplyTintOverlay(overlayImg, rgb, w, h) {
-    var src = toCanvas(overlayImg, w, h);
+  function multiplyTintOverlay(overlayImg, rgb, size) {
+    var src = toCanvas(overlayImg, size, size);
     var id = getData(src);
     var d = id.data;
     var hr = rgb[0],
@@ -140,29 +171,19 @@
     return src;
   }
 
-  /**
-   * True composite:
-   * 1) tinted overlay (liquid)
-   * 2) bottle glass on top, but where overlay has alpha the bottle's
-   *    dark/opaque fill is punched out so liquid stays visible.
-   *    Bright glass highlights on the rim are always kept.
-   */
-  function composeWithOverlay(bottleImg, overlayImg, rgb) {
-    var w = bottleImg.width;
-    var h = bottleImg.height;
-
-    var tinted = multiplyTintOverlay(overlayImg, rgb, w, h);
-    var bottle = toCanvas(bottleImg, w, h);
+  function composeWithOverlay(bottleImg, overlayImg, rgb, size) {
+    var tinted = multiplyTintOverlay(overlayImg, rgb, size);
+    var bottle = toCanvas(bottleImg, size, size);
 
     var tData = getData(tinted).data;
     var bData = getData(bottle).data;
 
     var out = document.createElement("canvas");
-    out.width = w;
-    out.height = h;
+    out.width = size;
+    out.height = size;
     var ctx = out.getContext("2d", { alpha: true, willReadFrequently: true });
     ctx.imageSmoothingEnabled = false;
-    var outId = ctx.createImageData(w, h);
+    var outId = ctx.createImageData(size, size);
     var o = outId.data;
 
     for (var i = 0; i < o.length; i += 4) {
@@ -175,7 +196,6 @@
         bb = bData[i + 2],
         ba = bData[i + 3];
 
-      // Start with liquid
       var r = 0,
         g = 0,
         b = 0,
@@ -187,19 +207,16 @@
         a = ta;
       }
 
-      // Bottle on top — but punch liquid area if bottle fill is dark/opaque
       if (ba > 0) {
         var blum = (br + bg + bb) / 3;
         var maxc = Math.max(br, bg, bb);
         var minc = Math.min(br, bg, bb);
         var chroma = maxc - minc;
-        // Glass highlight / outline: bright or high-contrast edge → always keep
         var isHighlight = blum > 160 || (blum > 100 && chroma > 20);
         var isOutline = blum < 40 && ba > 200;
         var liquidHere = ta > 40;
 
         if (!liquidHere || isHighlight || isOutline) {
-          // normal alpha composite of bottle over current
           var baN = ba / 255;
           var inv = 1 - baN;
           var a0 = a / 255;
@@ -211,7 +228,6 @@
             a = Math.round(aOut * 255);
           }
         }
-        // else: skip bottle fill over liquid → liquid stays visible
       }
 
       o[i] = r;
@@ -224,21 +240,15 @@
     return out;
   }
 
-  /**
-   * Fallback without overlay: synthesize liquid from bottle interior,
-   * then put glass rim back on top.
-   */
-  function fallbackComposite(bottleImg, rgb) {
-    var w = bottleImg.width;
-    var h = bottleImg.height;
-    var bottle = toCanvas(bottleImg, w, h);
+  function fallbackComposite(bottleImg, rgb, size) {
+    var bottle = toCanvas(bottleImg, size, size);
     var bd = getData(bottle).data;
 
     var out = document.createElement("canvas");
-    out.width = w;
-    out.height = h;
+    out.width = size;
+    out.height = size;
     var ctx = out.getContext("2d", { alpha: true, willReadFrequently: true });
-    var id = ctx.createImageData(w, h);
+    var id = ctx.createImageData(size, size);
     var d = id.data;
 
     for (var i = 0; i < bd.length; i += 4) {
@@ -260,13 +270,11 @@
       var isOutline = lum < 35;
 
       if (isGlass || isOutline) {
-        // keep glass / outline as-is
         d[i] = br;
         d[i + 1] = bg;
         d[i + 2] = bb;
         d[i + 3] = ba;
       } else if (ba > 120) {
-        // interior → multiply as if grayscale mask
         var g = lum;
         d[i] = Math.round((g * rgb[0]) / 255);
         d[i + 1] = Math.round((g * rgb[1]) / 255);
@@ -332,26 +340,31 @@
         );
       }
 
+      var size = resolveTargetSize(bottleImg, overlayImg);
+      setStatus("Target size " + size + "×" + size + " — building splash potions…");
+
       var keys = Object.keys(SPLASH_COLORS);
       pendingFiles = {};
       var previews = [];
 
       for (var i = 0; i < keys.length; i++) {
-        var outPath = keys[i];
-        var rgb = SPLASH_COLORS[outPath];
-        setStatus("Building " + outPath + " (" + (i + 1) + "/" + keys.length + ")…");
+        var outName = keys[i];
+        var rgb = SPLASH_COLORS[outName];
+        setStatus(
+          "Building " + outName + " " + size + "×" + size + " (" + (i + 1) + "/" + keys.length + ")…"
+        );
 
         var canvas = overlayImg
-          ? composeWithOverlay(bottleImg, overlayImg, rgb)
-          : fallbackComposite(bottleImg, rgb);
+          ? composeWithOverlay(bottleImg, overlayImg, rgb, size)
+          : fallbackComposite(bottleImg, rgb, size);
 
         var blob = await canvasToBlob(canvas);
-        pendingFiles[outPath] = blob;
-        pendingFiles[outPath.split("/").pop()] = blob;
+        // Flat only — no potions/ folder
+        pendingFiles[outName] = blob;
 
         if (previews.length < 6) {
           previews.push({
-            stem: outPath.split("/").pop(),
+            stem: outName,
             url: URL.createObjectURL(blob),
           });
         }
@@ -362,8 +375,10 @@
       setStatus(
         "Splash potions ready: " +
           keys.length +
-          " → potions/ · " +
-          (overlayImg ? "Multiply + hole-punch" : "fallback")
+          " × " +
+          size +
+          "px (flat) · " +
+          (overlayImg ? "Multiply" : "fallback")
       );
 
       var box = $("css-potion-previews");
@@ -373,7 +388,7 @@
           var img = document.createElement("img");
           img.src = previews[p].url;
           img.alt = previews[p].stem;
-          img.title = previews[p].stem;
+          img.title = previews[p].stem + " " + size + "×" + size;
           img.style.cssText =
             "image-rendering:pixelated;width:32px;height:32px;background:#222;border-radius:4px;";
           box.appendChild(img);
