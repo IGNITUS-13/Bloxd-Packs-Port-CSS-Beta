@@ -5,15 +5,15 @@
  *   - potion_overlay.png  (grayscale liquid mask)
  *   - splash_potion.png   (bottle / glass)
  *
- * Multiply-tint overlay, composite with hole-punch for opaque bottle fills.
- * Output size snaps to 16 / 32 / 64 / 128 (same for bottle + overlay).
- * Files go at ZIP root as splash_*.png — NO potions/ folder.
+ * Each output uses the bottle's own pixel size (e.g. 16×16 or 32×32).
+ * Overlay is nearest-neighbor scaled to that exact size — no global pack
+ * resolution, no stretching to a different standard size.
+ * Files at ZIP root as splash_*.png (no potions/ folder).
  */
 (function () {
   var busy = false;
   var pendingFiles = null;
 
-  // Flat names only (no potions/ folder)
   var SPLASH_COLORS = {
     "splash_aura_xp_potion.png": [0x82, 0xe0, 0x4b],
     "splash_brain_rot_potion.png": [0x8b, 0x7e, 0x66],
@@ -51,41 +51,19 @@
     if (el) el.textContent = msg;
   }
 
-  /** Snap side length to standard item texture sizes */
-  function snapSize(side) {
-    var s = Math.max(1, Math.round(side));
-    if (s <= 20) return 16;
-    if (s <= 40) return 32;
-    if (s <= 80) return 64;
-    if (s <= 160) return 128;
-    if (s <= 320) return 256;
-    return s;
-  }
-
   /**
-   * Target square size from bottle (and overlay if present).
-   * Both sources are resampled to this single size with nearest-neighbor.
+   * Exact size of this texture only (not the whole pack).
+   * Square, same as bottle: if 16×16 → 16; if 32×32 → 32.
+   * No snap to a different standard size.
    */
-  function resolveTargetSize(bottleImg, overlayImg) {
-    var side = Math.min(bottleImg.width, bottleImg.height);
-    if (overlayImg) {
-      side = Math.min(side, overlayImg.width, overlayImg.height);
-    }
-    // Prefer bottle's natural resolution when it's already a clean size
-    var bottleSide = Math.min(bottleImg.width, bottleImg.height);
-    var snappedBottle = snapSize(bottleSide);
-    // If bottle is exact 16/32/64… use that; else snap min side
-    if (
-      bottleImg.width === bottleImg.height &&
-      (bottleSide === 16 ||
-        bottleSide === 32 ||
-        bottleSide === 64 ||
-        bottleSide === 128 ||
-        bottleSide === 256)
-    ) {
-      return bottleSide;
-    }
-    return snappedBottle;
+  function resolveTextureSize(bottleImg) {
+    var w = bottleImg.width | 0;
+    var h = bottleImg.height | 0;
+    if (w < 1) w = 16;
+    if (h < 1) h = 16;
+    // Bloxd item icons are square — use the smaller side so we never stretch
+    // a non-square source into a distorted rectangle.
+    return Math.min(w, h);
   }
 
   function findEntry(zip, patterns) {
@@ -136,15 +114,29 @@
     });
   }
 
-  /** Nearest-neighbor into exact w×h canvas */
-  function toCanvas(img, w, h) {
+  /**
+   * Draw source into size×size with nearest-neighbor.
+   * If source is already size×size, pixels copy 1:1 (no blur, no stretch).
+   * If overlay is a different resolution than bottle, it is scaled to match
+   * bottle — never the other way around.
+   */
+  function toCanvas(img, size) {
     var c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
+    c.width = size;
+    c.height = size;
     var ctx = c.getContext("2d", { alpha: true, willReadFrequently: true });
     ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, w, h);
-    ctx.drawImage(img, 0, 0, w, h);
+    ctx.clearRect(0, 0, size, size);
+    // 1:1 crop from top-left if larger; scale if smaller / different
+    if (img.width === size && img.height === size) {
+      ctx.drawImage(img, 0, 0);
+    } else if (img.width >= size && img.height >= size) {
+      // take top-left size×size (no scale) when source is bigger
+      ctx.drawImage(img, 0, 0, size, size, 0, 0, size, size);
+    } else {
+      // scale whole image to square size (nearest-neighbor)
+      ctx.drawImage(img, 0, 0, size, size);
+    }
     return c;
   }
 
@@ -155,7 +147,7 @@
   }
 
   function multiplyTintOverlay(overlayImg, rgb, size) {
-    var src = toCanvas(overlayImg, size, size);
+    var src = toCanvas(overlayImg, size);
     var id = getData(src);
     var d = id.data;
     var hr = rgb[0],
@@ -173,7 +165,7 @@
 
   function composeWithOverlay(bottleImg, overlayImg, rgb, size) {
     var tinted = multiplyTintOverlay(overlayImg, rgb, size);
-    var bottle = toCanvas(bottleImg, size, size);
+    var bottle = toCanvas(bottleImg, size);
 
     var tData = getData(tinted).data;
     var bData = getData(bottle).data;
@@ -241,7 +233,7 @@
   }
 
   function fallbackComposite(bottleImg, rgb, size) {
-    var bottle = toCanvas(bottleImg, size, size);
+    var bottle = toCanvas(bottleImg, size);
     var bd = getData(bottle).data;
 
     var out = document.createElement("canvas");
@@ -340,8 +332,19 @@
         );
       }
 
-      var size = resolveTargetSize(bottleImg, overlayImg);
-      setStatus("Target size " + size + "×" + size + " — building splash potions…");
+      // Size of THIS texture only (bottle), not the pack
+      var size = resolveTextureSize(bottleImg);
+      setStatus(
+        "Texture size " +
+          size +
+          "×" +
+          size +
+          " (from bottle " +
+          bottleImg.width +
+          "×" +
+          bottleImg.height +
+          ")…"
+      );
 
       var keys = Object.keys(SPLASH_COLORS);
       pendingFiles = {};
@@ -359,7 +362,6 @@
           : fallbackComposite(bottleImg, rgb, size);
 
         var blob = await canvasToBlob(canvas);
-        // Flat only — no potions/ folder
         pendingFiles[outName] = blob;
 
         if (previews.length < 6) {
@@ -377,7 +379,7 @@
           keys.length +
           " × " +
           size +
-          "px (flat) · " +
+          "px · " +
           (overlayImg ? "Multiply" : "fallback")
       );
 
