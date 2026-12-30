@@ -1,17 +1,19 @@
 /**
  * CSS Beta — crosshair from Java pack.
- * Crop icons.png top-left 16×16 (scaled), strip ONLY black/near-black background.
- * Keep every ink pixel (white, gray, colored) with original RGB+alpha — no clipping.
+ *
+ * Reliability fixes for “sometimes bugged” crosshairs:
+ * 1. Prefer icons.png top-left UV cell (standard MC layout) over random *crosshair*.png
+ * 2. Adaptive black-strip: if too few pixels survive, retry softer / no strip
+ * 3. Reject empty uploads (would look like a broken crosshair in-game)
+ * 4. runId so overlapping pack loads don’t clobber each other
+ * 5. Exact integer scale when atlas is 128/256/512/1024…
  */
 (function () {
   var WORKER_URL = "https://bloxd-css-upload.ztglitchh-yt4125.workers.dev";
 
   var pendingCss = null;
   var pendingUrl = null;
-  var busy = false;
-
-  // Pixels darker than this (and near-neutral) become transparent background
-  var BLACK_MAX = 48;
+  var runId = 0;
 
   function $(id) {
     return document.getElementById(id);
@@ -58,6 +60,7 @@
       if (!/\.png$/i.test(n)) continue;
       if (n.indexOf("crosshair") === -1) continue;
       if (/attack_indicator|attack-indicator/.test(n)) continue;
+      // skip huge atlases misnamed
       candidates.push(raw);
     }
     candidates.sort(function (a, b) {
@@ -110,11 +113,11 @@
   }
 
   /**
-   * Strip only black / near-black background.
-   * Keep ALL ink pixels (white, gray, colored) with original RGB + alpha.
-   * This avoids "missing pieces" caused by a high white-only threshold.
+   * Strip near-black background. blackMax controls aggressiveness.
+   * Returns count of kept (ink) pixels.
    */
-  function stripBlackBackground(imageData) {
+  function stripBlackBackground(imageData, blackMax) {
+    if (blackMax == null) blackMax = 40;
     var d = imageData.data;
     var kept = 0;
     for (var i = 0; i < d.length; i += 4) {
@@ -133,9 +136,8 @@
       var minc = Math.min(r, g, b);
       var chroma = maxc - minc;
 
-      // Near-black, low chroma → background → transparent
-      // (do NOT remove gray ink of the crosshair arms)
-      if (lum <= BLACK_MAX && chroma < 25) {
+      // Only remove dark + near-neutral pixels (true background)
+      if (lum <= blackMax && chroma < 20) {
         d[i] = 0;
         d[i + 1] = 0;
         d[i + 2] = 0;
@@ -143,8 +145,21 @@
         continue;
       }
 
-      // Keep original pixel (no force-white, no clipping)
       kept++;
+    }
+    return kept;
+  }
+
+  /** Only clear fully-transparent-ish; keep all opaque pixels as-is */
+  function clearOnlyEmpty(imageData) {
+    var d = imageData.data;
+    var kept = 0;
+    for (var i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 8) {
+        d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0;
+      } else {
+        kept++;
+      }
     }
     return kept;
   }
@@ -158,58 +173,126 @@
     });
   }
 
-  /**
-   * Top-left 16×16 UV cell of icons.png, scaled, nearest-neighbor.
-   * Uses floor for scale so we never clip a half-pixel row of the crosshair.
-   */
-  async function cropCrosshairFromIcons(blob) {
-    var img = await loadImageFromBlob(blob);
-    var scale = img.width / 256;
-    if (!(scale > 0)) scale = 1;
+  function cloneImageData(src) {
+    var c = document.createElement("canvas");
+    c.width = src.width;
+    c.height = src.height;
+    var ctx = c.getContext("2d", { alpha: true, willReadFrequently: true });
+    ctx.putImageData(src, 0, 0);
+    return ctx.getImageData(0, 0, src.width, src.height);
+  }
 
-    // Prefer exact integer scale sizes (16, 32, 64…) when pack is clean 2^n
+  /**
+   * Apply strip with fallbacks so we never upload an empty/broken crosshair.
+   */
+  function applyStripWithFallback(ctx, w, h) {
+    var original = ctx.getImageData(0, 0, w, h);
+
+    // Try normal strip
+    var id = cloneImageData(original);
+    var kept = stripBlackBackground(id, 40);
+    if (kept >= 4) {
+      ctx.putImageData(id, 0, 0);
+      return kept;
+    }
+
+    // Softer strip (only very dark)
+    id = cloneImageData(original);
+    kept = stripBlackBackground(id, 20);
+    if (kept >= 4) {
+      ctx.putImageData(id, 0, 0);
+      return kept;
+    }
+
+    // Keep everything opaque — better a black bg than a missing crosshair
+    id = cloneImageData(original);
+    kept = clearOnlyEmpty(id);
+    ctx.putImageData(id, 0, 0);
+    return kept;
+  }
+
+  /**
+   * Atlas scale: classic icons.png is 256×256 base UV.
+   * Also handles 128, 512, 1024 cleanly.
+   */
+  function atlasCellSize(imgWidth) {
+    if (!(imgWidth > 0)) return 16;
+    // Prefer exact division when possible
+    var scale = imgWidth / 256;
     var size = Math.round(16 * scale);
     if (size < 1) size = 1;
-    // Never exceed atlas bounds
+    // Snap tiny float error: if width is multiple of 16, use width/16 * 1 cell
+    if (imgWidth % 16 === 0) {
+      var cells = imgWidth / 16;
+      // icons atlas is 16 cells wide at 1x (256/16)
+      if (cells >= 8) {
+        size = imgWidth / 16; // one cell
+      }
+    }
+    return Math.max(1, Math.round(size));
+  }
+
+  async function cropCrosshairFromIcons(blob) {
+    var img = await loadImageFromBlob(blob);
+    var size = atlasCellSize(img.width);
     size = Math.min(size, img.width, img.height);
 
     var out = document.createElement("canvas");
     out.width = size;
     out.height = size;
-    var ctx = out.getContext("2d", { alpha: true });
+    var ctx = out.getContext("2d", { alpha: true, willReadFrequently: true });
     ctx.imageSmoothingEnabled = false;
     ctx.clearRect(0, 0, size, size);
-    // Source: exact top-left cell — full size×size, no inset
     ctx.drawImage(img, 0, 0, size, size, 0, 0, size, size);
 
-    var id = ctx.getImageData(0, 0, size, size);
-    var kept = stripBlackBackground(id);
-    ctx.putImageData(id, 0, 0);
+    var kept = applyStripWithFallback(ctx, size, size);
+    setStatus("icons.png (0,0) " + size + "×" + size + " · " + kept + " ink px");
 
-    setStatus(
-      "icons.png (0,0) " + size + "×" + size + " · " + kept + " ink px"
-    );
-
+    if (kept < 1) {
+      throw new Error("crosshair crop empty after strip");
+    }
     return canvasToPngBlob(out);
   }
 
-  /** Same black-strip for a standalone crosshair.png */
   async function stripBlackFromBlob(blob) {
     var img = await loadImageFromBlob(blob);
+    var w = img.width;
+    var h = img.height;
+
+    // Standalone crosshair should be small; if huge, take top-left cell-like region
+    var maxSide = Math.max(w, h);
+    var outW = w;
+    var outH = h;
+    var sx = 0,
+      sy = 0,
+      sw = w,
+      sh = h;
+    if (maxSide > 128) {
+      // likely mis-detected atlas — use top-left 16 scaled
+      var cell = atlasCellSize(w);
+      outW = outH = Math.min(cell, w, h);
+      sw = sh = outW;
+    }
+
     var out = document.createElement("canvas");
-    out.width = img.width;
-    out.height = img.height;
-    var ctx = out.getContext("2d", { alpha: true });
+    out.width = outW;
+    out.height = outH;
+    var ctx = out.getContext("2d", { alpha: true, willReadFrequently: true });
     ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, out.width, out.height);
-    ctx.drawImage(img, 0, 0);
-    var id = ctx.getImageData(0, 0, out.width, out.height);
-    stripBlackBackground(id);
-    ctx.putImageData(id, 0, 0);
+    ctx.clearRect(0, 0, outW, outH);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outW, outH);
+
+    var kept = applyStripWithFallback(ctx, outW, outH);
+    if (kept < 1) {
+      throw new Error("standalone crosshair empty after strip");
+    }
     return canvasToPngBlob(out);
   }
 
   async function uploadBlob(blob, filename) {
+    if (!blob || blob.size < 32) {
+      throw new Error("crosshair blob too small / empty");
+    }
     var base = getWorkerUrl();
     if (!base) throw new Error("Worker URL missing");
     var fd = new FormData();
@@ -225,7 +308,11 @@
     if (!json || !json.ok || !json.url) {
       throw new Error((json && json.error) || "upload failed");
     }
-    return json.url;
+    // Prefer direct image URL (not viewer page)
+    var url = json.url;
+    if (json.display_url) url = json.display_url;
+    if (json.image && json.image.url) url = json.image.url;
+    return url;
   }
 
   function buildCrosshairCss(imageUrl) {
@@ -249,38 +336,41 @@
   }
 
   async function processZip(zip, label) {
-    if (busy) return;
-    busy = true;
+    var myRun = ++runId;
     pendingCss = null;
     pendingUrl = null;
     setStatus("Looking for crosshair in " + (label || "pack") + "…");
     try {
+      // Prefer icons.png UV (reliable). Standalone crosshair.png only as fallback.
+      var iconsName = findIconsEntry(zip);
       var entryName = findCrosshairEntry(zip);
       var blob = null;
 
-      if (entryName) {
+      if (iconsName) {
+        setStatus("Cropping top-left of " + iconsName + "…");
+        var iconsBlob = await zip.files[iconsName].async("blob");
+        if (myRun !== runId) return;
+        iconsBlob = new Blob([iconsBlob], { type: "image/png" });
+        blob = await cropCrosshairFromIcons(iconsBlob);
+      } else if (entryName) {
         setStatus("Found " + entryName + " — stripping black bg…");
         blob = await zip.files[entryName].async("blob");
+        if (myRun !== runId) return;
         blob = new Blob([blob], { type: "image/png" });
         blob = await stripBlackFromBlob(blob);
-      } else {
-        var iconsName = findIconsEntry(zip);
-        if (iconsName) {
-          setStatus("Cropping top-left of " + iconsName + "…");
-          var iconsBlob = await zip.files[iconsName].async("blob");
-          iconsBlob = new Blob([iconsBlob], { type: "image/png" });
-          blob = await cropCrosshairFromIcons(iconsBlob);
-        }
       }
+
+      if (myRun !== runId) return;
 
       if (!blob) {
         setStatus("No crosshair.png or icons.png — convert still works.");
-        busy = false;
         return;
       }
 
       setStatus("Uploading crosshair…");
       var url = await uploadBlob(blob, "crosshair.png");
+      if (myRun !== runId) return;
+
       pendingUrl = url;
       pendingCss = buildCrosshairCss(url);
       window.__bloxdCssFiles = window.__bloxdCssFiles || {};
@@ -288,13 +378,15 @@
       setStatus("Crosshair ready: " + url);
       showPreview(url);
     } catch (e) {
-      setStatus(
-        "Crosshair skipped: " +
-          (e && e.message ? e.message : e) +
-          " — convert still works."
-      );
+      if (myRun === runId) {
+        pendingCss = null;
+        setStatus(
+          "Crosshair skipped: " +
+            (e && e.message ? e.message : e) +
+            " — convert still works."
+        );
+      }
     }
-    busy = false;
   }
 
   function installZipHook() {
