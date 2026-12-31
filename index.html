@@ -52,7 +52,7 @@
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@main/gauntlets.js" defer></script>
 <script src="crosshair-port.js?v=20" defer></script>
 <script src="hotbar-port.js?v=2" defer></script>
-<script src="inventory-port.js?v=1" defer></script>
+<script src="inventory-port.js?v=2" defer></script>
 <script src="potion-port.js?v=7" defer></script>
 <script src="https://cdn.jsdelivr.net/gh/IGNITUS-13/Bloxd-Packs-Port@d663962/app.js" defer></script>
 </head>
@@ -139,9 +139,12 @@
 
     <div class="panel" style="margin-top:1rem;border:1px solid #333;padding:1rem;border-radius:8px;">
       <p class="eyebrow">INVENTORY</p>
-      <p class="note">Border color from widgets/inventory · transparent panels · <code>css/Inventory.css</code></p>
+      <p class="note">Border from <b>selected slot</b> color · <code>css/Inventory.css</code></p>
       <div id="css-inventory-status" class="status">Waiting for a Java pack…</div>
-      <span id="css-inventory-color" hidden style="display:inline-block;margin-top:0.5rem;padding:0.25rem 0.6rem;border-radius:4px;font-family:monospace;font-size:0.85rem;color:#111;border:1px solid #555;"></span>
+      <div style="display:flex;gap:0.75rem;align-items:center;margin-top:0.5rem;flex-wrap:wrap;">
+        <img id="css-inventory-selected-preview" alt="Selected slot" hidden style="image-rendering:pixelated;width:48px;height:48px;background:#222;border-radius:6px;">
+        <span id="css-inventory-color" hidden style="display:inline-block;padding:0.25rem 0.6rem;border-radius:4px;font-family:monospace;font-size:0.85rem;color:#111;border:1px solid #555;"></span>
+      </div>
     </div>
 
     <div class="panel" style="margin-top:1rem;border:1px solid #333;padding:1rem;border-radius:8px;">
