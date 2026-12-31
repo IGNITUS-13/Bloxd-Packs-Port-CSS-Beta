@@ -1,9 +1,9 @@
 /**
- * CSS Beta — Inventory CSS from README template
+ * CSS Beta — Inventory CSS
  *
- * 1. Extract accent/border color from widgets.png (hotbar) or inventory.png
- * 2. Fill {{BORDER_COLOR}} only — keep transparent bg, slot size, gap, fixed InvenItem URL
- * 3. Export as css/Inventory.css
+ * Border color comes from the SELECTED SLOT image in widgets.png
+ * (UV: x=0, y=22*scale, 24×24) — same region the hotbar uses for highlight.
+ * Fallback: inventory.png edges if widgets is missing.
  */
 (function () {
   var pendingCss = null;
@@ -43,40 +43,46 @@
     }
   }
 
-  function findGuiImage(zip) {
+  function findWidgets(zip) {
     var names = Object.keys(zip.files || {});
-    var widgets = null;
-    var inventory = null;
-    var wScore = 99;
-    var iScore = 99;
+    var best = null;
+    var bestScore = 99;
     for (var i = 0; i < names.length; i++) {
       var raw = names[i];
       if (zip.files[raw].dir) continue;
       var n = pathOf(raw).toLowerCase();
-      if (!/\.png$/i.test(n)) continue;
-
-      if (/(^|\/)widgets\.png$/.test(n) && !/\/fonts\//.test(n)) {
-        var ws = 5;
-        if (/textures\/gui\/widgets\.png$/.test(n)) ws = 0;
-        else if (/\/gui\/widgets\.png$/.test(n)) ws = 1;
-        if (ws < wScore) {
-          wScore = ws;
-          widgets = raw;
-        }
-      }
-      if (/(^|\/)inventory\.png$/.test(n)) {
-        var is = 5;
-        if (/textures\/gui\/container\/inventory\.png$/.test(n)) is = 0;
-        else if (/\/gui\/container\/inventory\.png$/.test(n)) is = 1;
-        else if (/\/gui\/inventory\.png$/.test(n)) is = 2;
-        if (is < iScore) {
-          iScore = is;
-          inventory = raw;
-        }
+      if (!/(^|\/)widgets\.png$/.test(n)) continue;
+      if (/\/fonts\//.test(n)) continue;
+      var score = 5;
+      if (/textures\/gui\/widgets\.png$/.test(n)) score = 0;
+      else if (/\/gui\/widgets\.png$/.test(n)) score = 1;
+      if (score < bestScore) {
+        bestScore = score;
+        best = raw;
       }
     }
-    // Prefer widgets hotbar frame, then inventory container
-    return widgets || inventory;
+    return best;
+  }
+
+  function findInventory(zip) {
+    var names = Object.keys(zip.files || {});
+    var best = null;
+    var bestScore = 99;
+    for (var i = 0; i < names.length; i++) {
+      var raw = names[i];
+      if (zip.files[raw].dir) continue;
+      var n = pathOf(raw).toLowerCase();
+      if (!/(^|\/)inventory\.png$/.test(n)) continue;
+      var score = 5;
+      if (/textures\/gui\/container\/inventory\.png$/.test(n)) score = 0;
+      else if (/\/gui\/container\/inventory\.png$/.test(n)) score = 1;
+      else if (/\/gui\/inventory\.png$/.test(n)) score = 2;
+      if (score < bestScore) {
+        bestScore = score;
+        best = raw;
+      }
+    }
+    return best;
   }
 
   function loadImageFromBlob(blob) {
@@ -104,11 +110,84 @@
   }
 
   /**
-   * Dominant accent from GUI texture.
-   * Samples opaque pixels that are not near-black / near-white,
-   * prefers edge pixels (typical frame/border color).
+   * Crop selected-slot cell from widgets.png (same UV as hotbar-port).
+   * scale = width / 256 · region (0, 22*s, 24*s, 24*s)
    */
-  function extractAccentColor(img) {
+  function cropSelectedSlot(img) {
+    var scale = img.width / 256;
+    if (!(scale > 0)) scale = 1;
+    var sx = 0;
+    var sy = Math.round(22 * scale);
+    var sw = Math.round(24 * scale);
+    var sh = Math.round(24 * scale);
+    if (sx + sw > img.width) sw = img.width - sx;
+    if (sy + sh > img.height) sh = img.height - sy;
+    sw = Math.max(1, sw);
+    sh = Math.max(1, sh);
+
+    var c = document.createElement("canvas");
+    c.width = sw;
+    c.height = sh;
+    var ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, sw, sh);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
+    return c;
+  }
+
+  /**
+   * Dominant color from selected-slot pixels.
+   * Prefers bright / saturated frame colors (the highlight outline).
+   */
+  function colorFromSelectedCanvas(canvas) {
+    var w = canvas.width;
+    var h = canvas.height;
+    var ctx = canvas.getContext("2d", { willReadFrequently: true });
+    var data = ctx.getImageData(0, 0, w, h).data;
+
+    var buckets = Object.create(null);
+
+    for (var i = 0; i < data.length; i += 4) {
+      var a = data[i + 3];
+      if (a < 180) continue;
+      var r = data[i],
+        g = data[i + 1],
+        b = data[i + 2];
+      var lum = (r + g + b) / 3;
+      // skip near-black and fully transparent leftovers
+      if (lum < 20) continue;
+
+      var maxc = Math.max(r, g, b);
+      var minc = Math.min(r, g, b);
+      var chroma = maxc - minc;
+
+      // Weight: edge-ish saturated pixels count more (selection border)
+      var weight = 1;
+      if (chroma > 20) weight += 2;
+      if (lum > 100 && lum < 240) weight += 1;
+
+      var rq = Math.round(r / 12) * 12;
+      var gq = Math.round(g / 12) * 12;
+      var bq = Math.round(b / 12) * 12;
+      var key = rq + "," + gq + "," + bq;
+      buckets[key] = (buckets[key] || 0) + weight;
+    }
+
+    var bestKey = null;
+    var bestCount = 0;
+    for (var k in buckets) {
+      if (buckets[k] > bestCount) {
+        bestCount = buckets[k];
+        bestKey = k;
+      }
+    }
+    if (!bestKey) return null;
+    var parts = bestKey.split(",");
+    return rgbToHex(+parts[0], +parts[1], +parts[2]);
+  }
+
+  /** Fallback: edges of inventory.png */
+  function colorFromFullImage(img) {
     var w = img.width;
     var h = img.height;
     if (w < 2 || h < 2) return DEFAULT_BORDER;
@@ -120,62 +199,36 @@
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(img, 0, 0);
     var data = ctx.getImageData(0, 0, w, h).data;
-
-    // Quantize to reduce noise
     var buckets = Object.create(null);
-    var edgeBoost = 3;
 
     function consider(x, y, weight) {
       var i = (y * w + x) * 4;
-      var a = data[i + 3];
-      if (a < 200) return;
+      if (data[i + 3] < 200) return;
       var r = data[i],
         g = data[i + 1],
         b = data[i + 2];
       var lum = (r + g + b) / 3;
-      // skip pure black bg and pure white fill
       if (lum < 25 || lum > 245) return;
-      // quantize
-      var rq = Math.round(r / 16) * 16;
-      var gq = Math.round(g / 16) * 16;
-      var bq = Math.round(b / 16) * 16;
-      var key = rq + "," + gq + "," + bq;
+      var key =
+        Math.round(r / 16) * 16 +
+        "," +
+        Math.round(g / 16) * 16 +
+        "," +
+        Math.round(b / 16) * 16;
       buckets[key] = (buckets[key] || 0) + weight;
     }
 
-    // Edges (frame) heavier
-    var margin = Math.max(1, Math.floor(Math.min(w, h) * 0.04));
+    var margin = Math.max(1, Math.floor(Math.min(w, h) * 0.05));
     for (var x = 0; x < w; x++) {
       for (var m = 0; m < margin; m++) {
-        consider(x, m, edgeBoost);
-        consider(x, h - 1 - m, edgeBoost);
+        consider(x, m, 3);
+        consider(x, h - 1 - m, 3);
       }
     }
     for (var y = 0; y < h; y++) {
       for (m = 0; m < margin; m++) {
-        consider(m, y, edgeBoost);
-        consider(w - 1 - m, y, edgeBoost);
-      }
-    }
-
-    // Hotbar strip region on widgets.png (top ~22px of atlas at 1x)
-    var scale = w / 256;
-    if (scale > 0) {
-      var barH = Math.min(h, Math.round(22 * scale));
-      for (y = 0; y < barH; y++) {
-        for (x = 0; x < w; x++) {
-          consider(x, y, 2);
-        }
-      }
-    }
-
-    // Fallback: full image light sample
-    if (Object.keys(buckets).length === 0) {
-      var step = Math.max(1, Math.floor(Math.max(w, h) / 64));
-      for (y = 0; y < h; y += step) {
-        for (x = 0; x < w; x += step) {
-          consider(x, y, 1);
-        }
+        consider(m, y, 3);
+        consider(w - 1 - m, y, 3);
       }
     }
 
@@ -246,25 +299,56 @@
   async function processZip(zip, label) {
     var myRun = ++runId;
     commitCss(null);
-    setStatus("Looking for widgets.png / inventory.png in " + (label || "pack") + "…");
+    setStatus("Looking for selected slot in widgets.png…");
     try {
-      var entry = findGuiImage(zip);
-      if (!entry) {
-        setStatus("No widgets/inventory GUI — Inventory.css skipped.");
-        return;
-      }
-      setStatus("Found " + entry + " — extracting border color…");
-      var blob = await zip.files[entry].async("blob");
-      if (myRun !== runId) return;
-      blob = new Blob([blob], { type: "image/png" });
-      var img = await loadImageFromBlob(blob);
-      if (myRun !== runId) return;
+      var widgetsEntry = findWidgets(zip);
+      var color = null;
+      var sourceLabel = "";
 
-      var color = extractAccentColor(img);
+      if (widgetsEntry) {
+        setStatus("Found " + widgetsEntry + " — reading selected slot color…");
+        var blob = await zip.files[widgetsEntry].async("blob");
+        if (myRun !== runId) return;
+        blob = new Blob([blob], { type: "image/png" });
+        var img = await loadImageFromBlob(blob);
+        if (myRun !== runId) return;
+
+        var selCanvas = cropSelectedSlot(img);
+        color = colorFromSelectedCanvas(selCanvas);
+        sourceLabel = "selected slot";
+
+        // preview the cropped selected slot if panel exists
+        var prev = $("css-inventory-selected-preview");
+        if (prev) {
+          prev.src = selCanvas.toDataURL("image/png");
+          prev.hidden = false;
+        }
+      }
+
+      if (!color) {
+        var invEntry = findInventory(zip);
+        if (invEntry) {
+          setStatus("Fallback: color from " + invEntry + "…");
+          var ib = await zip.files[invEntry].async("blob");
+          if (myRun !== runId) return;
+          var iimg = await loadImageFromBlob(new Blob([ib], { type: "image/png" }));
+          if (myRun !== runId) return;
+          color = colorFromFullImage(iimg);
+          sourceLabel = "inventory.png";
+        }
+      }
+
+      if (!color) color = DEFAULT_BORDER;
+
       setColorSwatch(color);
-      var css = buildInventoryCss(color);
-      commitCss(css);
-      setStatus("Inventory ready — border " + color + " · css/Inventory.css");
+      commitCss(buildInventoryCss(color));
+      setStatus(
+        "Inventory ready — border " +
+          color +
+          " (from " +
+          (sourceLabel || "default") +
+          ") · css/Inventory.css"
+      );
     } catch (e) {
       if (myRun === runId) {
         commitCss(null);
